@@ -1,0 +1,2275 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>AutoClicker · cheese泡茶</title>
+<script>
+  tailwind = { config: { darkMode: 'class' } };
+</script>
+<script src="tailwind.js" defer></script>
+<style>
+/* ============================================================
+   Global / Fonts / Scrollbar / Theme
+   ============================================================ */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Space+Grotesk:wght@300;400;500;600;700&display=swap');
+
+:root {
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Space Grotesk", sans-serif;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body, #root {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100vh;
+    overflow: hidden;
+    overflow-x: hidden;
+    max-width: 100%;
+    background-color: #1E1E1E;
+    user-select: none;
+}
+html {
+    overflow-x: hidden !important;
+    max-width: 100vw;
+}
+body {
+    overflow-x: hidden !important;
+    position: relative;
+}
+body {
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* macOS-style scrollbar */
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar:horizontal { height: 0; display: none; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.15); border-radius: 99px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(0,0,0,0.25); }
+.dark ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.12); }
+.dark ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.22); }
+
+/* Glass morphism */
+.mac-glass {
+  background: rgba(255,255,255,0.75);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+.dark .mac-glass {
+  background: rgba(18,18,18,0.80);
+}
+.mac-shadow {
+  box-shadow: 0 10px 30px -10px rgba(0,0,0,0.12);
+}
+.dark .mac-shadow {
+  box-shadow: 0 10px 30px -10px rgba(0,0,0,0.55);
+}
+
+/* Crosshair cursor for screen capture */
+.crosshair, .crosshair * { cursor: crosshair !important; }
+
+/* Animate spinning */
+@keyframes spin { to { transform: rotate(360deg); } }
+.animate-spin { animation: spin 0.8s linear infinite; }
+
+/* Pulse */
+@keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:0.5; } }
+.animate-pulse { animation: pulse 1.8s ease-in-out infinite; }
+
+/* Slide-in gradient for executing step */
+@keyframes scan {
+  0% { transform: translateX(-100%); opacity: 0; }
+  50% { opacity: 0.4; }
+  100% { transform: translateX(100%); opacity: 0; }
+}
+.animate-scan { animation: scan 1.6s ease-in-out infinite; }
+
+/* Bell ring */
+@keyframes ring { 0%{transform:rotate(0)} 10%{transform:rotate(15deg)} 20%{transform:rotate(-15deg)} 30%{transform:rotate(10deg)} 40%{transform:rotate(-10deg)} 50%{transform:rotate(0)} 100%{transform:rotate(0)} }
+.animate-ring { animation: ring 2s ease-in-out infinite; }
+
+/* Fade-in */
+@keyframes fadeIn { from{opacity:0} to{opacity:1} }
+.animate-fadeIn { animation: fadeIn 0.2s ease-out; }
+
+/* Slide-up */
+@keyframes slideUp { from{opacity:0;transform:translateY(12px)} to{opacity:1;transform:translateY(0)} }
+.animate-slideUp { animation: slideUp 0.25s ease-out; }
+
+/* Selection */
+::selection { background: rgba(59,130,246,0.3); }
+
+/* Input focus ring */
+input:focus, select:focus, textarea:focus, button:focus-visible {
+  outline: none;
+  ring: 2px solid rgba(59,130,246,0.4);
+}
+
+/* Hide file input */
+.hidden-input { display: none !important; }
+
+/* Light / dark theme */
+.light { --bg: #F5F5F7; --surface: #FFFFFF; --border: #E2E8F0; --text: #0F172A; --muted: #64748B; }
+.dark  { --bg: #0A0A0A; --surface: #121212; --border: rgba(255,255,255,0.08); --text: #F1F5F9; --muted: rgba(255,255,255,0.35); }
+
+.light body { background: var(--bg); color: var(--text); }
+.dark  body { background: var(--bg); color: var(--text); }
+
+/* Dark theme overrides are now injected dynamically via JS — see theme useEffect */
+</style>
+</head>
+<body class="light">
+<div id="root">
+  <div id="app-loader" style="display:flex;align-items:center;justify-content:center;height:100vh;background:#1E1E1E;color:#888;font-family:Inter,sans-serif;font-size:14px;gap:10px;">
+    <div style="width:20px;height:20px;border:2px solid #444;border-top-color:#888;border-radius:50%;animation:spin 0.8s linear infinite;"></div>
+    加载中...
+  </div>
+</div>
+<style>
+@keyframes spin { to { transform: rotate(360deg); } }
+</style>
+
+<!-- React + ReactDOM + Babel -->
+<script src="react.production.min.js"></script>
+<script src="react-dom.production.min.js"></script>
+<script src="babel.min.js"></script>
+
+<!-- PyWebView bridge: Python -> JS log callback -->
+<script>
+  // 全局日志注入点 — Python 通过 evaluate_js 调用此函数
+  let __setLogs = null;
+  window.__onEngineDone = null;
+  window.__pyLogs__ = function(payload) {
+    try {
+      const entries = typeof payload === 'string' ? JSON.parse(payload) : payload;
+      if (__setLogs && Array.isArray(entries)) {
+        __setLogs(function(prev) {
+          const next = prev.slice();
+          entries.forEach(function(e) {
+            next.push({
+              id: Math.random().toString(36).substring(2, 9),
+              timestamp: new Date((e.ts || 0) * 1000),
+              level: e.level || 'info',
+              message: e.message || ''
+            });
+          });
+          // 保留最近 500 条日志
+          if (next.length > 500) return next.slice(next.length - 500);
+          return next;
+        });
+      }
+    } catch(e) { console.error('__pyLogs__ error:', e); }
+  };
+</script>
+
+<script type="text/babel">
+const { useState, useEffect, useCallback, useRef, createContext, useContext, useMemo } = React;
+
+// ============================================================
+// Bridge to Python (window.pywebview.api)
+// ============================================================
+const bridge = {
+  closeWindow:    () => { try { window.pywebview.api.close_window();    } catch(e) { console.log('bridge: close_window'); } },
+  minimizeWindow: () => { try { window.pywebview.api.minimize_window(); } catch(e) { console.log('bridge: minimize_window'); } },
+  maximizeWindow: () => { try { window.pywebview.api.maximize_window(); } catch(e) { console.log('bridge: maximize_window'); } },
+  startEngine:    (data) => { try { window.pywebview.api.start_engine(data); } catch(e) { console.log('bridge: start_engine — 模拟执行'); runSimulationLocal(data); } },
+  stopEngine:     () => { try { window.pywebview.api.stop_engine();     } catch(e) { console.log('bridge: stop_engine'); } },
+  updateHotkey:   (hk) => { try { window.pywebview.api.update_hotkey(hk);  } catch(e) { console.log('bridge: update_hotkey'); } },
+  testPushplus:   (token) => { try { window.pywebview.api.test_pushplus(token); } catch(e) { console.log('bridge: test_pushplus'); } },
+  startCoordCapture: () => { try { window.pywebview.api.start_coord_capture(); } catch(e) { console.log('bridge: start_coord_capture'); } },
+  cancelCoordCapture: () => { try { window.pywebview.api.cancel_coord_capture(); } catch(e) { console.log('bridge: cancel_coord_capture'); } },
+  changeMode:    (mode) => { try { window.pywebview.api.change_mode(mode); } catch(e) { console.log('bridge: change_mode'); } },
+  saveConfigs:  (json) => { try { return window.pywebview.api.save_app_config(json); } catch(e) { console.log('bridge: save_app_config'); return null; } },
+  loadConfigs:  ()     => { try { return window.pywebview.api.get_app_config(); } catch(e) { console.log('bridge: get_app_config'); return null; } },
+  exportFlow:   (json) => { try { return window.pywebview.api.export_flow(json); } catch(e) { console.log('bridge: export_flow'); return null; } },
+};
+
+// 浏览器本地模拟执行（当 pywebview 不可用时）
+let __localStop = false;
+let __localLogs = null;
+function runSimulationLocal(data) {
+  __localStop = false;
+  const steps = data.steps || [];
+  const settings = data.settings || {};
+  const bionic = parseInt(settings.bionicLevel || 0);
+  const ppTokenLoaded = settings.ppToken || '';
+  const ppTitleLoaded = settings.ppTitle || '';
+
+  const addLog = (level, msg) => {
+    if (__localLogs) __localLogs(prev => [...prev, { id: Math.random().toString(36).substring(2,9), timestamp: new Date(), level, message: msg }]);
+  };
+
+  const normalSteps = steps.filter(s => s.type !== 'parallel_group');
+  const groups = steps.filter(s => s.type === 'parallel_group');
+
+  addLog('info', '🚀 启动流程模拟运行...（浏览器模式）');
+  addLog('info', '⚠️ 本工具仅供个人使用，禁止传播和贩卖。');
+
+  function delay(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+  async function runSequential(list, prefix, loopCount) {
+    let loop = 0;
+    while (!__localStop) {
+      if (loopCount > 0 && loop >= loopCount) { addLog('info', prefix + ' 达到循环次数，线程结束'); break; }
+      loop++;
+      if (loopCount !== 1) addLog('info', prefix + ' 🔄 第 ' + loop + (loopCount > 0 ? '/' + loopCount : '') + ' 次循环...');
+      if (list.length === 0) { addLog('info', prefix + ' 容器无子节点，空转跳过'); await delay(1000); if (loopCount === 0 && loop === 1) break; continue; }
+      for (let i = 0; i < list.length && !__localStop; i++) {
+        const s = list[i];
+        addLog('info', prefix + ' ▶️ 执行: ' + (s.label || s.type));
+        await delay(300 + Math.random() * 400);
+        if (__localStop) break;
+        addLog('success', prefix + ' ✅ 完成: ' + (s.label || s.type));
+      }
+      if (loopCount === 0 && loop === 1) break;
+    }
+  }
+
+  addLog('info', '[主线程] 已启动 — 执行普通步骤');
+  const tasks = [];
+  if (normalSteps.length > 0) tasks.push(runSequential(normalSteps, '[主线程]', 1));
+  groups.forEach((g, i) => {
+    const lc = parseInt((g.params && g.params.loop_count) || 0);
+    addLog('info', '[线程-' + (i+1) + '] 已启动 — 循环: ' + (lc === 0 ? '无限' : lc + ' 次'));
+    tasks.push(runSequential(g.children || [], '[线程-' + (i+1) + ']', lc));
+  });
+
+  Promise.all(tasks).then(() => {
+    if (!__localStop) addLog('success', '🎉 所有流程执行完毕');
+  });
+}
+
+// ============================================================
+// Inline SVG Icon Components (replace lucide-react)
+// ============================================================
+const svgIcons = {
+  mousePointer2:  { w:24,h:24, p:'M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58-2.27 6.079a.5.5 0 0 1-.943.002l-5.251-14.457Z' },
+  keyboard:       { w:24,h:24, p:'M2 7v10c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2H4c-1.1 0-2 .9-2 2zm5 2h2v2H7V9zm4 0h2v2h-2V9zm4 0h2v2h-2V9zM7 13h2v2H7v-2zm4 0h2v2h-2v-2zm4 0h2v2h-2v-2zM7 17h10v2H7v-2z' },
+  clock:          { w:24,h:24, p:'M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10zM12 6v6l4 2' },
+  search:         { w:24,h:24, p:'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.35-4.35' },
+  chevronUp:      { w:24,h:24, p:'M18 15l-6-6-6 6' },
+  chevronDown:    { w:24,h:24, p:'M6 9l6 6 6-6' },
+  trash2:         { w:24,h:24, p:'M3 6h18M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2M10 11v6M14 11v6' },
+  plus:           { w:24,h:24, p:'M12 5v14M5 12h14' },
+  minus:          { w:24,h:24, p:'M5 12h14' },
+  x:              { w:24,h:24, p:'M18 6L6 18M6 6l12 12' },
+  copy:           { w:24,h:24, p:'M9 9h11v11H9zM5 15V5h10' },
+  grid:           { w:24,h:24, p:'M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z' },
+  gripVertical:   { w:24,h:24, p:'M9 3h2v18H9zM13 3h2v18h-2z' },
+  settings:       { w:24,h:24, p:'M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2zM12 15a3 3 0 1 1 0-6 3 3 0 0 1 0 6z' },
+  terminal:       { w:24,h:24, p:'M4 17l6-6-6-6M12 19h8' },
+  play:           { w:24,h:24, p:'M6 4l15 8-15 8z' },
+  square:         { w:24,h:24, p:'M5 3h14c1.1 0 2 .9 2 2v14c0 1.1-.9 2-2 2H5c-1.1 0-2-.9-2-2V5c0-1.1.9-2 2-2z' },
+  gitBranch:      { w:24,h:24, p:'M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9a9 9 0 0 1-9 9' },
+  camera:         { w:24,h:24, p:'M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z' },
+  bellRing:       { w:24,h:24, p:'M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 0 1-3.46 0M22 2l-2 3M2 2l2 3' },
+  send:           { w:24,h:24, p:'M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z' },
+  info:           { w:24,h:24, p:'M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10zM12 16v-4M12 8h.01' },
+  image:          { w:24,h:24, p:'M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM21 15l-5-5L5 21' },
+  command:        { w:24,h:24, p:'M18 3a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3H6a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3V6a3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3h12a3 3 0 0 0 3-3 3 3 0 0 0-3-3z' },
+};
+
+function Icon({ name, size, className, style, strokeWidth }) {
+  const d = svgIcons[name];
+  if (!d) return null;
+  const sz = size || 24;
+  return (
+    <svg width={sz} height={sz} viewBox={`0 0 ${d.w} ${d.h}`} fill="none"
+         stroke="currentColor" strokeWidth={strokeWidth || 2}
+         strokeLinecap="round" strokeLinejoin="round"
+         className={className || ''} style={style || {}}>
+      <path d={d.p} />
+    </svg>
+  );
+}
+
+// ============================================================
+// Constants
+// ============================================================
+const COMPONENT_POOL = [
+  { type: 'click',              label: '点击',            icon: 'mousePointer2',  defaultParams: { x:0, y:0, button:'left', hwnd:'', randMin:0, randMax:0 } },
+  { type: 'keypress',           label: '按键',            icon: 'keyboard',       defaultParams: { key:'Enter', duration:100, hold:false, hwnd:'', randMin:0, randMax:0 } },
+  { type: 'delay',              label: '延时',            icon: 'clock',          defaultParams: { value:1, unit:'s', randMin:0, randMax:0 } },
+  { type: 'image_recognition',  label: '图像识别 (If)',   icon: 'search',         defaultParams: { imageBase64:'', confidence:0.8, trueGoto:'', falseGoto:'', mode:'change', region:'', changeRate:0.01, loop_count:0 } },
+  { type: 'parallel_group',     label: '隔离组件 (Parallel)', icon: 'gitBranch',  defaultParams: { loop_count:0 } },
+  { type: 'focus_switch',       label: '切换焦点',      icon: 'mousePointer2',  defaultParams: { hwnd:'', switch_back:false } },
+];
+
+function genId() { return Math.random().toString(36).substring(2, 9); }
+
+// ============================================================
+// MacTrafficLights — 红黄绿窗口控制
+// ============================================================
+function MacTrafficLights() {
+  const [showExit, setShowExit] = useState(false);
+
+  return (
+    <div className="flex gap-2 px-4 py-3 group">
+      {/* 红色 — 关闭 */}
+      <button onClick={() => setShowExit(true)} onMouseDown={(e) => e.stopPropagation()}
+        className="w-3.5 h-3.5 rounded-full bg-[#ff5f56] flex items-center justify-center overflow-hidden"
+        title="关闭">
+        <Icon name="x" size={8} strokeWidth={3}
+          className="text-black/60 opacity-0 group-hover:opacity-100 transition-opacity" />
+      </button>
+
+      {/* 黄色 — 最小化 */}
+      <button onClick={() => bridge.minimizeWindow()} onMouseDown={(e) => e.stopPropagation()}
+        className="w-3.5 h-3.5 rounded-full bg-[#ffbd2e] flex items-center justify-center overflow-hidden"
+        title="最小化">
+        <Icon name="minus" size={8} strokeWidth={3}
+          className="text-black/60 opacity-0 group-hover:opacity-100 transition-opacity" />
+      </button>
+
+      {/* 绿色 — 全屏 */}
+      <button onClick={() => bridge.maximizeWindow()} onMouseDown={(e) => e.stopPropagation()}
+        className="w-3.5 h-3.5 rounded-full bg-[#27c93f] flex items-center justify-center overflow-hidden"
+        title="全屏">
+        <Icon name="plus" size={8} strokeWidth={3}
+          className="text-black/60 opacity-0 group-hover:opacity-100 transition-opacity" />
+      </button>
+
+      {/* 退出确认弹窗 */}
+      {showExit && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-white/60 dark:bg-black/60 backdrop-blur-sm animate-fadeIn"
+             onClick={(e) => { if (e.target === e.currentTarget) setShowExit(false); }}>
+          <div className="bg-white dark:bg-[#121212] border border-[#CBD5E1] dark:border-white/10 rounded-xl p-6 max-w-sm w-full mx-4 shadow-2xl animate-slideUp">
+            <h3 className="text-lg font-bold text-[#0F172A] dark:text-white mb-2">退出程序</h3>
+            <p className="text-[#0F172A]/60 dark:text-white/60 text-sm mb-6">确定要退出 AutoClicker 吗？未保存的进度可能会丢失。</p>
+            <div className="flex items-center justify-end gap-3">
+              <button onClick={() => setShowExit(false)}
+                className="px-4 py-2 rounded-lg text-sm font-medium text-[#0F172A] dark:text-white/70 hover:bg-gray-100 dark:hover:bg-white/10 transition-colors">
+                取消
+              </button>
+              <button onClick={() => bridge.closeWindow()}
+                className="px-4 py-2 bg-[#EF4444] hover:bg-[#DC2626] text-white rounded-lg text-sm font-medium transition-colors flex items-center gap-2">
+                <Icon name="x" size={16} /> 退出
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ============================================================
+// AutomationStepItem — 单个步骤卡片
+// ============================================================
+function AutomationStepItem({ step, index, isActive, isExecuting, activeStepId, onSelect, onRemove, onMove, onAddStep, onUpdateChildren, onCrossLevelMove, stepsCount, depth }) {
+  const isGroup = step.type === 'parallel_group';
+  const compInfo = COMPONENT_POOL.find(c => c.type === step.type);
+  const d = depth || 0;
+
+  const handleDragStart = (e) => {
+    e.stopPropagation();
+    e.dataTransfer.setData('text/plain', 'reorder:' + step.id);
+    e.dataTransfer.effectAllowed = 'copy';
+  };
+
+  const handleClick = (e) => { e.stopPropagation(); onSelect(step.id); };
+  const handleRemove = (e) => { e.stopPropagation(); onRemove(step.id); };
+  const handleMoveUp = (e) => { e.stopPropagation(); onMove(step.id, 'up'); };
+  const handleMoveDown = (e) => { e.stopPropagation(); onMove(step.id, 'down'); };
+
+  let summary = '';
+  if (step.type === 'click') summary = '坐标: (' + (step.params.x||0) + ', ' + (step.params.y||0) + ') · ' + (step.params.button === 'left' ? '左键' : step.params.button === 'right' ? '右键' : '双击') + ((step.params.randMin||0) > 0 || (step.params.randMax||0) > 0 ? ' · 随机延迟: ' + (step.params.randMin||0) + '~' + (step.params.randMax||0) + 'ms' : '');
+  else if (step.type === 'keypress') summary = '按键: ' + (step.params.key||'?') + ' · 持续: ' + (step.params.duration||100) + 'ms' + (step.params.hold ? ' (保持)' : '') + ((step.params.randMin||0) > 0 || (step.params.randMax||0) > 0 ? ' · 随机延迟: ' + (step.params.randMin||0) + '~' + (step.params.randMax||0) + 'ms' : '');
+  else if (step.type === 'delay') summary = '时长: ' + (step.params.value||step.params.ms||0) + ' ' + (step.params.unit === 'hr' ? '小时' : step.params.unit === 'min' ? '分钟' : step.params.unit === 's' ? '秒' : '毫秒') + ((step.params.randMin||0) > 0 || (step.params.randMax||0) > 0 ? ' · 随机: ' + (step.params.randMin||0) + '~' + (step.params.randMax||0) : '');
+  else if (step.type === 'image_recognition') summary = '循环: ' + ((step.params.loop_count||0) === 0 ? '无限' : (step.params.loop_count||0) + ' 次') + ' · 置信度: ' + (step.params.confidence||0.8) + ' · ' + (step.params.imageBase64 ? '有图像数据' : '无图像');
+  else if (step.type === 'parallel_group') summary = '循环: ' + ((step.params.loop_count||0) === 0 ? '无限' : (step.params.loop_count||0) + ' 次') + ' · 子线程池';
+
+  const borderClass = isActive && isExecuting ? 'border-[#34D399] bg-[#ECFDF5] shadow-[0_0_12px_rgba(52,211,153,0.25)]'
+    : isActive ? 'border-[#3B82F6] bg-[#EFF6FF]'
+    : isGroup ? 'border-[#E2E8F0] dark:border-white/10 bg-[#F8FAFC] dark:bg-white/[0.02]'
+    : 'border-[#E2E8F0] dark:border-white/5 bg-white dark:bg-white/[0.03]';
+
+  return (
+    <div draggable data-step-id={step.id} onDragStart={handleDragStart} onClick={handleClick}
+      className={'flex flex-col gap-2 p-2.5 rounded-xl cursor-pointer transition-all border relative overflow-hidden ' + borderClass}
+      style={{ marginLeft: d * 20 }}>
+      {/* 执行中扫描线 */}
+      {isActive && isExecuting && (
+        <div className="absolute inset-0 pointer-events-none animate-scan"
+          style={{ background: 'linear-gradient(90deg, transparent, rgba(52,211,153,0.12), transparent)' }} />
+      )}
+      <div className="flex items-center gap-3 relative z-10">
+        <div className="text-[#94A3B8] dark:text-white/20 p-1 -m-1">
+          <Icon name="gripVertical" size={14} />
+        </div>
+        <div className={'w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-bold border shrink-0 ' + (isGroup ? 'bg-[#3B82F6]/10 text-[#3B82F6] border-[#3B82F6]/20' : 'bg-[#F1F5F9] dark:bg-white/5 text-[#475569] dark:text-white/40 border-[#E2E8F0] dark:border-white/5')}>
+          {index + 1}
+        </div>
+        <div className="flex-1 min-w-0 pointer-events-none">
+          <div className="text-[13px] font-semibold text-[#0F172A] dark:text-[#F1F5F9] flex items-center gap-2">
+            {compInfo ? compInfo.label : step.type}
+            <span className="text-[9px] text-[#64748B] dark:text-white/30 font-mono uppercase opacity-50">#{step.id}</span>
+          </div>
+          <div className="text-[10px] text-[#64748B] dark:text-white/40 font-medium mt-0.5 truncate">{summary}</div>
+        </div>
+        <div className="flex items-center gap-1 shrink-0 relative z-10">
+          <button onClick={handleClick}
+            className={'p-1 rounded-md transition-all ' + (isActive ? 'bg-[#3B82F6]/20 text-[#3B82F6]' : 'hover:bg-[#F1F5F9] dark:hover:bg-white/10 text-[#94A3B8] dark:text-white/20 hover:text-[#0F172A] dark:hover:text-white')}
+            title="参数设置">
+            <Icon name="settings" size={14} />
+          </button>
+          <button disabled={index === 0} onClick={handleMoveUp}
+            className="p-1 rounded-md hover:bg-[#F1F5F9] dark:hover:bg-white/10 text-[#94A3B8] dark:text-white/20 hover:text-[#0F172A] dark:hover:text-white disabled:opacity-0 transition-all"
+            title="上移">
+            <Icon name="chevronUp" size={12} />
+          </button>
+          <button disabled={index === stepsCount - 1} onClick={handleMoveDown}
+            className="p-1 rounded-md hover:bg-[#F1F5F9] dark:hover:bg-white/10 text-[#94A3B8] dark:text-white/20 hover:text-[#0F172A] dark:hover:text-white disabled:opacity-0 transition-all"
+            title="下移">
+            <Icon name="chevronDown" size={12} />
+          </button>
+          <div className="w-px h-5 bg-[#E2E8F0] dark:bg-white/5 mx-1" />
+          <button onClick={handleRemove}
+            className="p-1 rounded-md hover:bg-[#EF4444]/20 text-[#94A3B8] dark:text-white/20 hover:text-[#EF4444] transition-all"
+            title="删除">
+            <Icon name="trash2" size={13} />
+          </button>
+        </div>
+      </div>
+
+      {/* 隔离组件的子节点放置区 */}
+      {isGroup && (
+        <div data-drop-zone="group-children"
+          className="mt-1 ml-9 pl-4 border-l-2 border-dashed border-[#E2E8F0] dark:border-white/10 py-2 space-y-2 min-h-[40px]"
+          onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'copy'; e.currentTarget.classList.add('border-blue-400','dark:border-blue-400','bg-blue-50','dark:bg-blue-900/10'); }}
+          onDragLeave={(e) => { e.currentTarget.classList.remove('border-blue-400','dark:border-blue-400','bg-blue-50','dark:bg-blue-900/10'); }}
+          onDragEnter={(e) => { e.preventDefault(); e.stopPropagation(); }}
+          onDrop={(e) => {
+            e.preventDefault(); e.stopPropagation();
+            e.currentTarget.classList.remove('border-blue-400','dark:border-blue-400','bg-blue-50','dark:bg-blue-900/10');
+            // Calculate drop position within this group's children
+            const cards = Array.from(e.currentTarget.querySelectorAll(':scope > [data-step-id]'));
+            let insertIdx = cards.length;
+            for (const card of cards) {
+              const rect = card.getBoundingClientRect();
+              if (e.clientY < rect.top + rect.height / 2) { insertIdx = cards.indexOf(card); break; }
+            }
+
+            const dragData = e.dataTransfer.getData('text/plain');
+            if (dragData && dragData.startsWith('reorder:')) {
+              onCrossLevelMove(dragData.substring(8), step.id, insertIdx);
+              return;
+            }
+            if (dragData && dragData.startsWith('new:')) {
+              onAddStep(dragData.substring(4), step.id, insertIdx);
+            }
+          }}>
+          {step.children && step.children.length > 0 ? (
+            step.children.map((child, idx) => (
+              <AutomationStepItem key={child.id} step={child} index={idx}
+                activeStepId={activeStepId} isActive={activeStepId === child.id}
+                isExecuting={isExecuting} onSelect={onSelect} onRemove={onRemove}
+                onMove={onMove} onAddStep={onAddStep} onUpdateChildren={onUpdateChildren}
+                onCrossLevelMove={onCrossLevelMove}
+                stepsCount={step.children.length} depth={d + 1} />
+            ))
+          ) : (
+            <div className="py-8 rounded-xl border border-dashed border-[#E2E8F0] dark:border-white/10 flex flex-col items-center justify-center text-[#94A3B8] dark:text-white/20">
+              <Icon name="plus" size={16} className="mb-2 opacity-50" />
+              <span className="text-[10px] font-medium">拖拽组件至此处添加子节点</span>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ============================================================
+// Main App Component
+// ============================================================
+function App() {
+  // --- Theme ---
+  const [theme, setTheme] = useState(() => localStorage.getItem('acTheme') || 'time');
+
+  // --- PushPlus ---
+  const [ppToken, setPpToken] = useState(() => localStorage.getItem('ppToken') || '');
+  const [ppTitle, setPpTitle] = useState(() => localStorage.getItem('ppTitle') || 'AutoClicker 通知');
+  const [ppScreenshot, setPpScreenshot] = useState(() => localStorage.getItem('ppScreenshot') === '1');
+  const [showWxModal, setShowWxModal] = useState(false);
+  const [isTestingWx, setIsTestingWx] = useState(false);
+
+  // Bionic
+  const [bionicLevel, setBionicLevel] = useState(() => parseInt(localStorage.getItem('bionicLevel') || '0'));
+
+  // Input Mode
+  const [deviceMode, setDeviceMode] = useState('win32');
+
+  // --- Workflow ---
+  const [steps, setSteps] = useState([]);
+  const [activeStepId, setActiveStepId] = useState(null);
+
+  // --- Hotkey ---
+  const [stopHotkey, setStopHotkey] = useState(() => localStorage.getItem('stopHotkey') || 'L');
+  const [isRecordingHotkey, setIsRecordingHotkey] = useState(false);
+
+  // --- Key / Coord recording ---
+  const [recordingKeyForStepId, setRecordingKeyForStepId] = useState(null);
+  const [recordingCoordsForStepId, setRecordingCoordsForStepId] = useState(null);
+
+  // --- Screen capture ---
+  const [capturedImage, setCapturedImage] = useState(null);
+  const [cropStart, setCropStart] = useState(null);
+  const [cropEnd, setCropEnd] = useState(null);
+  const [isCropping, setIsCropping] = useState(false);
+  const [capturingForStepId, setCapturingForStepId] = useState(null);
+
+  // --- Logs ---
+  const [logs, setLogs] = useState([]);
+  const [isExecuting, setIsExecuting] = useState(false);
+  const [showLogs, setShowLogs] = useState(false);
+  const [logEnabled, setLogEnabled] = useState(false);
+  const [winList, setWinList] = useState([]);
+  const [showSettings, setShowSettings] = useState(false);
+  const [memOptResult, setMemOptResult] = useState(null);
+  const isExecutingRef = useRef(false);
+  const logsEndRef = useRef(null);
+
+  // --- Flow Config Manager ---
+  const [currentConfigName, setCurrentConfigName] = useState('默认配置');
+  const [savedFlowConfigs, setSavedFlowConfigs] = useState(() => ({ '默认配置': [] }));
+  const [showConfigModal, setShowConfigModal] = useState(false);
+  const [configModalInput, setConfigModalInput] = useState('');
+  const [configModalMode, setConfigModalMode] = useState('save');
+  const [showDeleteConfigConfirm, setShowDeleteConfigConfirm] = useState(false);
+
+  // --- Refs for stable access in imperative functions (avoid React closure staleness) ---
+  const deviceModeRef = useRef(deviceMode);
+  const stepsRef = useRef(steps);
+  const currentConfigNameRef = useRef(currentConfigName);
+  const savedFlowConfigsRef = useRef(savedFlowConfigs);
+  const stopHotkeyRef = useRef(stopHotkey);
+
+  // 缓存工作流到后端，使热键能直接启动
+  useEffect(() => {
+    if (typeof window.pywebview !== 'undefined' && window.pywebview.api) {
+      var payload = { steps: steps, settings: { stopHotkey: stopHotkey, bionicLevel: bionicLevel, ppToken: ppToken, ppTitle: ppTitle }, mode: reverseModeMap[deviceMode] || 0 };
+      try { window.pywebview.api.cache_workflow(JSON.stringify(payload)); } catch(e) {}
+    }
+  }, [steps, deviceMode, stopHotkey, bionicLevel, ppToken, ppTitle]);
+  const isRecordingHotkeyRef = useRef(isRecordingHotkey);
+  const recordingKeyRef = useRef(recordingKeyForStepId);
+  const recordingCoordsRef = useRef(recordingCoordsForStepId);
+
+  useEffect(() => { deviceModeRef.current = deviceMode; }, [deviceMode]);
+  useEffect(() => { stepsRef.current = steps; }, [steps]);
+  useEffect(() => { currentConfigNameRef.current = currentConfigName; }, [currentConfigName]);
+  useEffect(() => { savedFlowConfigsRef.current = savedFlowConfigs; }, [savedFlowConfigs]);
+
+  useEffect(() => { stopHotkeyRef.current = stopHotkey; }, [stopHotkey]);
+  useEffect(() => { isRecordingHotkeyRef.current = isRecordingHotkey; }, [isRecordingHotkey]);
+  useEffect(() => { recordingKeyRef.current = recordingKeyForStepId; }, [recordingKeyForStepId]);
+  useEffect(() => { recordingCoordsRef.current = recordingCoordsForStepId; }, [recordingCoordsForStepId]);
+
+  // --- Persist settings ---
+  useEffect(() => { localStorage.setItem('ppToken', ppToken); }, [ppToken]);
+  useEffect(() => { localStorage.setItem('ppTitle', ppTitle); }, [ppTitle]);
+  useEffect(() => { localStorage.setItem('ppScreenshot', ppScreenshot ? '1' : '0'); }, [ppScreenshot]);
+
+  // 设置变更立即保存到 app_config.json
+  useEffect(() => {
+    if (typeof window.pywebview === 'undefined' || !window.pywebview.api) return;
+    var payload = {
+      last_mode: reverseModeMap[deviceModeRef.current] || 0,
+      current_config_name: currentConfigNameRef.current,
+      saved_flow_configs: savedFlowConfigsRef.current,
+      pp_screenshot: ppScreenshot ? 1 : 0,
+      ppToken: ppToken,
+      ppTitle: ppTitle
+    };
+    try { window.pywebview.api.save_app_config(JSON.stringify(payload)); } catch(e) {}
+  }, [ppToken, ppTitle, ppScreenshot]);
+  useEffect(() => { localStorage.setItem('bionicLevel', String(bionicLevel)); }, [bionicLevel]);
+  useEffect(() => { localStorage.setItem('stopHotkey', stopHotkey); }, [stopHotkey]);
+  useEffect(() => { bridge.updateHotkey(stopHotkey); }, [stopHotkey]);
+  useEffect(() => { localStorage.setItem('acTheme', theme); }, [theme]);
+
+  // --- Theme application ---
+  const injectDarkStyles = useCallback(() => {
+    const styleId = 'dynamic-dark-theme';
+    const existing = document.getElementById(styleId);
+    if (existing) existing.remove();
+    const style = document.createElement('style');
+    style.id = styleId;
+    style.textContent = [
+      '.bg-white,.bg-white\\/60,.bg-white\\/70,.bg-white\\/80{background-color:#121212!important}',
+      '.bg-\\[\\#F5F5F7\\]{background-color:#0A0A0A!important}',
+      '.bg-slate-50{background-color:#0A0A0A!important}',
+      '.bg-slate-50\\/50{background-color:rgba(0,0,0,0.2)!important}',
+      '.bg-slate-50\\/80{background-color:rgba(255,255,255,0.03)!important}',
+      '.bg-slate-100{background-color:rgba(255,255,255,0.05)!important}',
+      '.bg-\\[\\#F8FAFC\\]{background-color:rgba(255,255,255,0.02)!important}',
+      '.bg-\\[\\#F1F5F9\\]{background-color:rgba(255,255,255,0.05)!important}',
+      '.bg-\\[\\#EFF6FF\\]{background-color:rgba(59,130,246,0.1)!important}',
+      '.bg-\\[\\#ECFDF5\\]{background-color:rgba(52,211,153,0.1)!important}',
+      '.bg-slate-200{background-color:rgba(255,255,255,0.1)!important}',
+      '.bg-black\\/20{background-color:rgba(0,0,0,0.2)!important}',
+      '.bg-white\\/5{background-color:rgba(255,255,255,0.05)!important}',
+      '.bg-white\\/10{background-color:rgba(255,255,255,0.1)!important}',
+      '.bg-white\\/\\[0\\.03\\]{background-color:rgba(255,255,255,0.03)!important}',
+      '.bg-white\\/\\[0\\.02\\]{background-color:rgba(255,255,255,0.02)!important}',
+      '.bg-white\\/\\[0\\.01\\]{background-color:rgba(255,255,255,0.01)!important}',
+      '.bg-\\[\\#333\\]{background-color:#333!important}',
+      '.bg-\\[\\#121212\\]{background-color:#121212!important}',
+      '.bg-\\[\\#0A0A0A\\]{background-color:#0A0A0A!important}',
+      '.bg-black\\/60{background-color:rgba(0,0,0,0.6)!important}',
+      '.bg-black\\/80{background-color:rgba(0,0,0,0.8)!important}',
+      '.bg-black\\/90{background-color:rgba(0,0,0,0.9)!important}',
+      '.hover\\:bg-white:hover{background-color:#121212!important}',
+      '.hover\\:bg-white\\/5:hover{background-color:rgba(255,255,255,0.05)!important}',
+      '.hover\\:bg-white\\/10:hover{background-color:rgba(255,255,255,0.1)!important}',
+      '.hover\\:bg-slate-50:hover{background-color:rgba(255,255,255,0.03)!important}',
+      '.hover\\:bg-gray-100:hover{background-color:rgba(255,255,255,0.05)!important}',
+      '.hover\\:bg-\\[\\#F1F5F9\\]:hover{background-color:rgba(255,255,255,0.05)!important}',
+      '.text-slate-900,.text-\\[\\#0F172A\\]{color:#F1F5F9!important}',
+      '.text-slate-800{color:#E2E8F0!important}',
+      '.text-slate-700{color:#E2E8F0!important}',
+      '.text-slate-500,.text-\\[\\#64748B\\]{color:rgba(255,255,255,0.4)!important}',
+      '.text-slate-400{color:rgba(255,255,255,0.3)!important}',
+      '.text-slate-300{color:rgba(255,255,255,0.1)!important}',
+      '.text-\\[\\#475569\\]{color:rgba(255,255,255,0.4)!important}',
+      '.text-\\[\\#94A3B8\\]{color:rgba(255,255,255,0.2)!important}',
+      '.text-\\[\\#0F172A\\]\\/60{color:rgba(255,255,255,0.6)!important}',
+      '.hover\\:text-slate-900:hover{color:#F1F5F9!important}',
+      '.hover\\:text-\\[\\#0F172A\\]:hover{color:#F1F5F9!important}',
+      '.border-slate-200,.border-\\[\\#E2E8F0\\]{border-color:rgba(255,255,255,0.05)!important}',
+      '.border-slate-300,.border-\\[\\#CBD5E1\\]{border-color:rgba(255,255,255,0.1)!important}',
+      '.border-black\\/10{border-color:rgba(255,255,255,0.1)!important}',
+      '.hover\\:border-slate-200:hover{border-color:rgba(255,255,255,0.05)!important}',
+      '.shadow-\\[0_-10px_40px_rgba\\(0\\,0\\,0\\,0\\.08\\)\\]{box-shadow:0 -10px 30px rgba(0,0,0,0.25)!important}',
+    ].join(' ');
+    document.head.appendChild(style);
+  }, []);
+
+  const removeDarkStyles = useCallback(() => {
+    const existing = document.getElementById('dynamic-dark-theme');
+    if (existing) existing.remove();
+  }, []);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    const body = document.body;
+    const apply = (cls) => {
+      root.classList.remove('light', 'dark');
+      body.classList.remove('light', 'dark');
+      root.classList.add(cls);
+      body.classList.add(cls);
+      root.setAttribute('data-theme', cls);
+      if (cls === 'dark') {
+        injectDarkStyles();
+      } else {
+        removeDarkStyles();
+      }
+    };
+    const update = () => {
+      if (theme === 'time') {
+        const beijingHour = parseInt(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Shanghai', hour: 'numeric', hour12: false }).format(new Date()), 10);
+        apply(beijingHour >= 6 && beijingHour < 18 ? 'light' : 'dark');
+      } else {
+        apply(theme);
+      }
+    };
+    update();
+    let iv;
+    if (theme === 'time') iv = setInterval(update, 60000);
+    return () => { if (iv) clearInterval(iv); removeDarkStyles(); };
+  }, [theme, injectDarkStyles, removeDarkStyles]);
+
+  // --- Auto-scroll logs ---
+  useEffect(() => {
+    if (showLogs && logsEndRef.current) logsEndRef.current.scrollIntoView({ behavior: 'smooth' });
+  }, [logs, showLogs]);
+
+  // --- Expose setLogs for Python bridge ---
+  useEffect(() => {
+    __setLogs = setLogs;
+    __localLogs = function(data) { addLog(data.level, data.text); };
+    window.__onEngineDone = () => {
+      setIsExecuting(false);
+      isExecutingRef.current = false;
+    };
+    window.__onEngineStart = () => {
+      setIsExecuting(true);
+      isExecutingRef.current = true;
+    };
+    return () => { __setLogs = null; __localLogs = null; window.__onEngineDone = null; window.__onEngineStart = null; window.__onHwndCaptured = null; };
+  }, []);
+
+  // --- 初始化：调用 get_app_config 加载所有持久化状态 ---
+  useEffect(() => {
+    var modeMap = { 0: 'win32', 1: 'dd', 4: 'kc', 5: 'lj' };
+
+    async function init() {
+      try {
+      console.log('[init] START — waiting for bridge...');
+      var retries = 0;
+      var cfg = null;
+
+      while (retries < 20) {
+        try {
+          cfg = await bridge.loadConfigs();
+          if (cfg !== null && cfg !== undefined) break;
+        } catch(e) { console.log('[init] bridge try', retries, 'failed:', e); }
+        retries++;
+        await new Promise(function(r) { setTimeout(r, 200); });
+      }
+
+      console.log('[init] get_app_config after', retries, 'retries. raw type:', typeof cfg, '| raw value:', JSON.stringify(cfg).substring(0, 200));
+
+      if (!cfg) { console.log('[init] cfg is falsy after retries, using defaults'); return; }
+
+      if (typeof cfg === 'string') {
+        try { cfg = JSON.parse(cfg); console.log('[init] parsed string->object'); }
+        catch(e) { console.error('[init] JSON.parse failed:', e); return; }
+      }
+
+      if (typeof cfg !== 'object' || Array.isArray(cfg)) {
+        console.log('[init] cfg is not a valid object (type=' + typeof cfg + '), using defaults');
+        return;
+      }
+
+      var lastMode = cfg.last_mode;
+      if (typeof lastMode !== 'number' || lastMode < 0 || (lastMode > 4 && lastMode !== 5)) lastMode = 0;
+      var driverMode = modeMap[lastMode] || 'win32';
+
+      var configName = cfg.current_config_name || '默认配置';
+      var flowConfigs = cfg.saved_flow_configs;
+      if (!flowConfigs || typeof flowConfigs !== 'object' || Array.isArray(flowConfigs) || Object.keys(flowConfigs).length === 0) {
+        flowConfigs = { '默认配置': [] };
+      }
+      if (!flowConfigs['默认配置']) flowConfigs['默认配置'] = [];
+
+      console.log('[init] applying: mode=' + driverMode + ' (' + lastMode + '), current=' + configName + ', configs=' + Object.keys(flowConfigs).join(','));
+
+      setDeviceMode(driverMode);
+      setSavedFlowConfigs(flowConfigs);
+      setCurrentConfigName(configName);
+
+      // Restore ppToken
+      if (cfg.ppToken) { setPpToken(cfg.ppToken); setPpTitle(cfg.ppTitle || 'AutoClicker 通知'); }
+
+      // Restore pp_screenshot state
+      if (cfg.pp_screenshot) {
+        setPpScreenshot(true);
+        try { await window.pywebview.api.toggle_pp_screenshot(1); } catch(e) {}
+      }
+
+      try { window.pywebview.api.change_mode(lastMode); } catch(e) {}
+
+      var stepsToLoad = flowConfigs[configName];
+      if (stepsToLoad && Array.isArray(stepsToLoad) && stepsToLoad.length > 0) {
+        setSteps(stepsToLoad);
+        console.log('[init] loaded ' + stepsToLoad.length + ' steps for ' + configName);
+      } else {
+        console.log('[init] no steps to load for ' + configName);
+      }
+      console.log('[init] COMPLETE — all states updated');
+      } catch(e) { console.error('[init] unexpected error:', e); }
+    }
+    init();
+  }, []);
+
+  // --- 初始化加载上一次保存的流程配置 done — merged above ---
+
+  // --- 自动保存：步骤变更后 3 秒防抖保存 ---
+  useEffect(() => {
+    if (steps.length === 0) return;
+    var timer = setTimeout(function() {
+      autoSaveSteps();
+    }, 3000);
+    return function() { clearTimeout(timer); };
+  }, [steps]);
+
+  // --- 窗口关闭前存盘 ---
+  useEffect(() => {
+    function handleClose() { autoSaveSteps(); }
+    window.addEventListener('beforeunload', handleClose);
+    window.addEventListener('pagehide', handleClose);
+    return function() {
+      window.removeEventListener('beforeunload', handleClose);
+      window.removeEventListener('pagehide', handleClose);
+      autoSaveSteps();
+    };
+  }, []);
+
+  // --- Global coord capture callback ---
+  useEffect(() => {
+    const ref = recordingCoordsRef;
+    window.__onCoordCaptured = (x, y) => {
+      const stepId = ref.current;
+      if (!stepId) return;
+      if (x === null || y === null) {
+        setRecordingCoordsForStepId(null);
+        return;
+      }
+      updateParam(stepId, 'x', x);
+      updateParam(stepId, 'y', y);
+      setRecordingCoordsForStepId(null);
+    };
+    return () => { window.__onCoordCaptured = null; };
+  }, []);
+
+  // --- Region capture callback (two-click box select) ---
+  useEffect(() => {
+    window.__onRegionCaptured = (regionStr) => {
+      var stepId = window._regionCaptureStep;
+      if (!stepId) return;
+      updateParam(stepId, 'region', regionStr);
+      window._regionCaptureStep = null;
+    };
+    return () => { window.__onRegionCaptured = null; };
+  }, []);
+
+  // --- Trigger coord capture on overlay open ---
+  useEffect(() => {
+    if (recordingCoordsForStepId) {
+      var step = steps.find(s => s.id === recordingCoordsForStepId);
+      var hwnd = (step && step.params && step.params.hwnd) || '0';
+      bridge.startCoordCapture();
+    }
+  }, [recordingCoordsForStepId]);
+
+  // --- Hotkey recording listener ---
+  useEffect(() => {
+    if (!isRecordingHotkey) return;
+    const handler = (e) => {
+      e.preventDefault();
+      if (e.key === 'Escape') { setIsRecordingHotkey(false); return; }
+      setStopHotkey(e.key.length === 1 ? e.key.toUpperCase() : e.key);
+      setIsRecordingHotkey(false);
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [isRecordingHotkey]);
+
+  // --- Key recording for keypress step ---
+  useEffect(() => {
+    if (!recordingKeyForStepId) return;
+    const handler = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      // 所有按键都可以录制（包括 Escape/Space/Tab）
+      const keyName = e.key.length === 1 ? e.key.toUpperCase() : e.key;
+      updateParam(recordingKeyForStepId, 'key', keyName);
+      setRecordingKeyForStepId(null);
+    };
+    window.addEventListener('keydown', handler, true);
+    return () => window.removeEventListener('keydown', handler, true);
+  }, [recordingKeyForStepId]);
+
+  // ==========================================================
+  // Workflow Actions
+  // ==========================================================
+  function addLog(level, msg) {
+    setLogs(prev => [...prev, { id: genId(), timestamp: new Date(), level, message: msg }]);
+  }
+
+  function addStep(componentType, parentId, insertIndex) {
+    const comp = COMPONENT_POOL.find(c => c.type === componentType);
+    if (!comp) return;
+    const newStep = {
+      id: genId(), type: componentType, label: comp.label,
+      params: { ...comp.defaultParams },
+      ...(componentType === 'parallel_group' ? { children: [] } : {}),
+    };
+    setSteps(prev => {
+      const addR = (list) => {
+        if (!parentId) {
+          const next = [...list];
+          if (typeof insertIndex === 'number') next.splice(insertIndex, 0, newStep);
+          else next.push(newStep);
+          return next;
+        }
+        return list.map(s => {
+          if (s.id === parentId) {
+            const nc = s.children ? [...s.children] : [];
+            if (typeof insertIndex === 'number') nc.splice(insertIndex, 0, newStep);
+            else nc.push(newStep);
+            return { ...s, children: nc };
+          }
+          if (s.children) return { ...s, children: addR(s.children) };
+          return s;
+        });
+      };
+      return addR(prev);
+    });
+  }
+
+  function removeStep(id) {
+    setSteps(prev => {
+      const rmR = (list) => list.filter(s => s.id !== id).map(s => s.children ? { ...s, children: rmR(s.children) } : s);
+      return rmR(prev);
+    });
+    if (activeStepId === id) setActiveStepId(null);
+  }
+
+  function moveStep(id, dir) {
+    setSteps(prev => {
+      const mvR = (list) => {
+        const idx = list.findIndex(s => s.id === id);
+        if (idx !== -1) {
+          const next = [...list];
+          const target = dir === 'up' ? idx - 1 : idx + 1;
+          if (target >= 0 && target < list.length) {
+            [next[idx], next[target]] = [next[target], next[idx]];
+            return next;
+          }
+          return list;
+        }
+        return list.map(s => s.children ? { ...s, children: mvR(s.children) } : s);
+      };
+      return mvR(prev);
+    });
+  }
+
+  function moveStepToParent(stepId, targetParentId, insertIndex) {
+    // 跨层级移动：先从原位置移除，再插入目标位置
+    setSteps(prev => {
+      let movedStep = null;
+      let oldParentId = null;  // null = top level
+      let oldIndex = -1;
+
+      // 1) 查找并记录原位置
+      const findR = (list, parentId) => {
+        const idx = list.findIndex(s => s.id === stepId);
+        if (idx !== -1) {
+          movedStep = list[idx];
+          oldParentId = parentId;
+          oldIndex = idx;
+          return true;
+        }
+        for (const s of list) {
+          if (s.children && findR(s.children, s.id)) return true;
+        }
+        return false;
+      };
+      findR(prev, null);
+      if (!movedStep) return prev;
+
+      // 2) 从整个树中移除
+      const removeR = (list) => {
+        const idx = list.findIndex(s => s.id === stepId);
+        if (idx !== -1) return [...list.slice(0, idx), ...list.slice(idx + 1)];
+        return list.map(s => s.children ? { ...s, children: removeR(s.children) } : s);
+      };
+      const afterRemove = removeR(prev);
+
+      // 3) 调整插入索引（同父级下，移除后索引会偏移）
+      let adjustedIdx = insertIndex;
+      if (oldParentId === targetParentId && oldIndex < insertIndex) {
+        adjustedIdx = insertIndex - 1;
+      }
+
+      // 4) 插入目标位置
+      const insertR = (list) => {
+        if (!targetParentId) {
+          const next = [...list];
+          const targetIdx = Math.min(Math.max(adjustedIdx, 0), next.length);
+          next.splice(targetIdx, 0, movedStep);
+          return next;
+        }
+        return list.map(s => {
+          if (s.id === targetParentId) {
+            const nc = s.children ? [...s.children] : [];
+            const targetIdx = Math.min(Math.max(adjustedIdx, 0), nc.length);
+            nc.splice(targetIdx, 0, movedStep);
+            return { ...s, children: nc };
+          }
+          if (s.children) return { ...s, children: insertR(s.children) };
+          return s;
+        });
+      };
+      return insertR(afterRemove);
+    });
+  }
+
+  function updateParam(id, key, value) {
+    setSteps(prev => {
+      const upR = (list) => list.map(s => {
+        if (s.id === id) return { ...s, params: { ...s.params, [key]: value } };
+        if (s.children) return { ...s, children: upR(s.children) };
+        return s;
+      });
+      return upR(prev);
+    });
+  }
+
+  function updateChildren(pid, newChildren) {
+    setSteps(prev => {
+      const ucR = (list) => list.map(s => {
+        if (s.id === pid) return { ...s, children: newChildren };
+        if (s.children) return { ...s, children: ucR(s.children) };
+        return s;
+      });
+      return ucR(prev);
+    });
+  }
+
+  // ==========================================================
+  // Flow Config Manager — save / switch / delete
+  // 所有函数使用 ref 读取最新值，避免 React 闭包过时问题
+  // ==========================================================
+  var reverseModeMap = { win32: 0, dd: 1, lj: 5 };
+
+  function buildPayload(configs, name) {
+    var merged = { ...configs };
+    merged[name] = stepsRef.current;
+    return {
+      last_mode: reverseModeMap[deviceModeRef.current] || 0,
+      current_config_name: name,
+      saved_flow_configs: merged,
+
+      ppToken: ppToken,
+    };
+  }
+
+  function persistConfigs(configs, currentName, stepsToSave) {
+    var name = currentName || currentConfigNameRef.current;
+    var merged = { ...configs };
+    merged[name] = stepsToSave !== undefined ? stepsToSave : stepsRef.current;
+    var payload = {
+      last_mode: reverseModeMap[deviceModeRef.current] || 0,
+      current_config_name: name,
+      saved_flow_configs: merged,
+
+      ppToken: ppToken,
+    };
+    bridge.saveConfigs(payload).then(function(result) {
+      console.log('[config-save] save_app_config result:', result);
+    });
+    setSavedFlowConfigs(merged);
+  }
+
+  function persistCurrentName(name) {
+    var merged = { ...savedFlowConfigsRef.current };
+    merged[currentConfigNameRef.current] = stepsRef.current;
+    merged[name] = merged[name] || [];
+    var payload = {
+      last_mode: reverseModeMap[deviceModeRef.current] || 0,
+      current_config_name: name,
+      saved_flow_configs: merged,
+
+      ppToken: ppToken,
+    };
+    bridge.saveConfigs(payload);
+  }
+
+  function persistDriverMode(mode) {
+    var modeInt = reverseModeMap[mode] || 0;
+    var merged = { ...savedFlowConfigsRef.current };
+    merged[currentConfigNameRef.current] = stepsRef.current;
+    var payload = {
+      last_mode: modeInt,
+
+      ppToken: ppToken,
+      current_config_name: currentConfigNameRef.current,
+      saved_flow_configs: merged,
+    };
+    bridge.saveConfigs(payload);
+    bridge.changeMode(modeInt);
+  }
+
+  function autoSaveSteps() {
+    var merged = { ...savedFlowConfigsRef.current };
+    merged[currentConfigNameRef.current] = stepsRef.current;
+    setSavedFlowConfigs(merged);
+    var payload = {
+      last_mode: reverseModeMap[deviceModeRef.current] || 0,
+      current_config_name: currentConfigNameRef.current,
+      saved_flow_configs: merged,
+
+      ppToken: ppToken,
+    };
+    bridge.saveConfigs(payload);
+  }
+
+  function openSaveModal(mode) {
+    setConfigModalMode(mode || 'save');
+    setConfigModalInput(currentConfigName === '默认配置' ? '' : currentConfigName);
+    setShowConfigModal(true);
+  }
+
+  function handleConfigSave() {
+    const name = configModalInput.trim();
+    if (!name) return;
+    const newConfigs = { ...savedFlowConfigs, [name]: steps };
+    persistConfigs(newConfigs, name);
+    setCurrentConfigName(name);
+    setShowConfigModal(false);
+  }
+
+  function handleSwitchConfig(name) {
+    setCurrentConfigName(name);
+    persistCurrentName(name);
+    var savedSteps = savedFlowConfigs[name];
+    if (savedSteps && Array.isArray(savedSteps)) {
+      setSteps(savedSteps);
+    } else {
+      setSteps([]);
+    }
+  }
+
+  function handleDeleteConfig() {
+    if (currentConfigName === '默认配置') return;
+    const newConfigs = { ...savedFlowConfigs };
+    delete newConfigs[currentConfigName];
+    const remaining = Object.keys(newConfigs);
+    const fallback = remaining.length > 0 ? remaining[0] : '默认配置';
+    if (fallback === '默认配置' && !newConfigs['默认配置']) {
+      newConfigs['默认配置'] = [];
+    }
+    const fallbackSteps = newConfigs[fallback];
+    persistConfigs(newConfigs, fallback, fallbackSteps && Array.isArray(fallbackSteps) ? fallbackSteps : []);
+    setCurrentConfigName(fallback);
+    setShowDeleteConfigConfirm(false);
+    setSteps(fallbackSteps && Array.isArray(fallbackSteps) ? fallbackSteps : []);
+  }
+
+  // ==========================================================
+  // Flow Execution
+  // ==========================================================
+  function runFlow() {
+    if (steps.length === 0) return;
+    setShowLogs(true);
+    setIsExecuting(true);
+    isExecutingRef.current = true;
+    setLogs([]);
+    addLog('info', '🚀 启动流程执行引擎...');
+    addLog('info', '⚠️ 本工具仅供个人使用，禁止传播和贩卖。');
+    if (ppToken) addLog('info', '🔔 PushPlus 推送已启用');
+
+    const modeMap = { win32: 0, dd: 1, lj: 5 };
+    const payload = {
+      mode: modeMap[deviceMode] || 0,
+      steps: steps,
+      settings: { stopHotkey, ppToken, ppTitle, bionicLevel },
+    };
+    bridge.startEngine(payload);
+  }
+
+  function stopFlow() {
+    setIsExecuting(false);
+    isExecutingRef.current = false;
+    bridge.stopEngine();
+    __localStop = true;
+    addLog('info', '⏹️ 用户请求停止执行...');
+  }
+
+  // ==========================================================
+  // Screen Capture
+  // ==========================================================
+  async function startScreenCapture(stepId) {
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia({ video: { displaySurface: 'monitor' } });
+      const video = document.createElement('video');
+      video.srcObject = stream;
+      video.play();
+      video.addEventListener('loadedmetadata', () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        setCapturedImage(canvas.toDataURL('image/png'));
+        setCapturingForStepId(stepId);
+        stream.getTracks().forEach(t => t.stop());
+      }, { once: true });
+    } catch (err) {
+      addLog('error', '无法获取屏幕截图，请确保已授予屏幕录制权限。');
+    }
+  }
+
+  // ==========================================================
+  // PushPlus Test
+  // ==========================================================
+  async function testPushplus() {
+    if (!ppToken) { addLog('error', '请先填写 PushPlus Token'); return; }
+    setIsTestingWx(true);
+    const hasBridge = typeof window.pywebview !== 'undefined' && window.pywebview.api;
+    if (hasBridge) {
+      bridge.testPushplus(ppToken);
+      setIsTestingWx(false);
+      return;
+    }
+    // 浏览器模拟
+    try {
+      const resp = await fetch('http://www.pushplus.plus/send', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: ppToken, title: '测试消息', content: '🔔 PushPlus 配置测试 - AutoClicker', template: 'html' }),
+      });
+      const data = await resp.json();
+      if (data.code === 200) addLog('success', '✅ PushPlus 测试推送已发送');
+      else addLog('error', '❌ 测试失败: ' + (data.msg || '未知错误'));
+    } catch (e) {
+      addLog('error', '❌ 接口调用失败: ' + (e.message || String(e)));
+    }
+    setIsTestingWx(false);
+  }
+
+  // ==========================================================
+  // Import / Export
+  // ==========================================================
+  function exportFlow() {
+    var data = { settings: { stopHotkey: stopHotkeyRef.current, ppToken: ppToken, ppTitle: ppTitle }, steps: stepsRef.current };
+    var json = JSON.stringify(data, null, 2);
+    bridge.exportFlow(json).then(function(r) {
+      if (r && r.ok) { addLog('success', '已导出 → ' + r.path); }
+      else if (r && r.cancelled) { /* 用户取消 */ }
+      else { addLog('error', '导出失败: ' + ((r && r.error) || '未知错误')); }
+    });
+  }
+
+  function importFlow(e) {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      try {
+        const json = JSON.parse(ev.target.result);
+        if (json.steps && Array.isArray(json.steps)) {
+          setSteps(json.steps);
+          if (json.settings) {
+            if (json.settings.stopHotkey) setStopHotkey(json.settings.stopHotkey);
+            if (json.settings.ppToken) setPpToken(json.settings.ppToken);
+            if (json.settings.ppTitle) setPpTitle(json.settings.ppTitle);
+          }
+          addLog('success', '✅ 流程导入成功 — 点击"保存"或"另存"可存入配置管理器');
+          setConfigModalMode('import');
+          setConfigModalInput('');
+          setShowConfigModal(true);
+        } else {
+          addLog('error', '❌ 导入失败：无效的流程文件格式');
+        }
+      } catch (err) {
+        addLog('error', '❌ 导入失败：解析 JSON 出错');
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  }
+
+  // ==========================================================
+  // Derived State
+  // ==========================================================
+  function findStepById(list, id) {
+    for (const s of list) {
+      if (s.id === id) return s;
+      if (s.children) {
+        const found = findStepById(s.children, id);
+        if (found) return found;
+      }
+    }
+    return null;
+  }
+  const activeStep = findStepById(steps, activeStepId);
+
+  // ==========================================================
+  // Render
+  // ==========================================================
+  return (
+    <div className="w-full h-screen m-0 p-0 overflow-hidden overflow-x-hidden bg-[#F5F5F7] dark:bg-[#0A0A0A] select-none">
+      {/* ==================================================== */}
+      {/* Screen Capture Crop Overlay                          */}
+      {/* ==================================================== */}
+      {capturedImage && (
+        <div className="fixed inset-0 z-[200] bg-black crosshair animate-fadeIn"
+          onMouseDown={(e) => { setCropStart({x:e.clientX,y:e.clientY}); setCropEnd({x:e.clientX,y:e.clientY}); setIsCropping(true); }}
+          onMouseMove={(e) => { if (isCropping) setCropEnd({x:e.clientX,y:e.clientY}); }}
+          onMouseUp={(e) => {
+            setIsCropping(false);
+            if (cropStart && cropEnd && capturingForStepId) {
+              const x = Math.min(cropStart.x, cropEnd.x);
+              const y = Math.min(cropStart.y, cropEnd.y);
+              const w = Math.abs(cropStart.x - cropEnd.x);
+              const h = Math.abs(cropStart.y - cropEnd.y);
+              if (w > 10 && h > 10) {
+                const img = new window.Image();
+                img.onload = () => {
+                  const canvas = document.createElement('canvas');
+                  canvas.width = w; canvas.height = h;
+                  const ctx = canvas.getContext('2d');
+                  const winW = window.innerWidth, winH = window.innerHeight;
+                  const imgRatio = img.width / img.height;
+                  let rw, rh, ox = 0, oy = 0;
+                  if (winW / winH < imgRatio) { rw = winW; rh = winW / imgRatio; oy = (winH - rh) / 2; }
+                  else { rh = winH; rw = winH * imgRatio; ox = (winW - rw) / 2; }
+                  const sx = (x - ox) * (img.width / rw);
+                  const sy = (y - oy) * (img.height / rh);
+                  const sw = w * (img.width / rw);
+                  const sh = h * (img.height / rh);
+                  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
+                  updateParam(capturingForStepId, 'imageBase64', canvas.toDataURL('image/png'));
+                  setCapturedImage(null); setCapturingForStepId(null); setCropStart(null); setCropEnd(null);
+                };
+                img.src = capturedImage;
+              } else {
+                setCapturedImage(null); setCapturingForStepId(null); setCropStart(null); setCropEnd(null);
+              }
+            }
+          }}>
+          <img src={capturedImage} className="w-full h-full object-contain pointer-events-none" />
+          {cropStart && cropEnd && (
+            <div className="absolute border-2 border-blue-500 bg-blue-500/20"
+              style={{ left: Math.min(cropStart.x,cropEnd.x), top: Math.min(cropStart.y,cropEnd.y),
+                       width: Math.abs(cropStart.x-cropEnd.x), height: Math.abs(cropStart.y-cropEnd.y) }} />
+          )}
+          <div className="absolute top-4 left-1/2 -translate-x-1/2 bg-white/70 dark:bg-black/80 text-slate-900 dark:text-white px-6 py-2 rounded-full text-sm shadow-xl pointer-events-none text-center">
+            <div className="font-bold flex items-center gap-2"><Icon name="camera" size={14}/>屏幕取样</div>
+            <div className="text-[10px] text-slate-500 dark:text-white/50">请长按拖拽框选要识别的区域。点击空白取消。</div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================================================== */}
+      {/* Coordinate Picker Overlay  (Global via Python)    */}
+      {/* ==================================================== */}
+      {recordingCoordsForStepId && (
+        <div className="fixed inset-0 z-[100] bg-white/40 dark:bg-black/10 backdrop-blur-[1px] flex flex-col items-center justify-center gap-4 animate-fadeIn">
+          <div className="bg-white/90 dark:bg-black/90 border border-black/10 dark:border-white/10 text-slate-900 dark:text-white px-8 py-4 rounded-2xl text-sm shadow-2xl flex flex-col items-center gap-3">
+            <div className="flex items-center gap-3">
+              <Icon name="mousePointer2" size={20} className="animate-pulse text-blue-600 dark:text-blue-400" />
+              <span className="font-bold text-base">全局坐标捕获模式</span>
+            </div>
+            <p className="text-xs text-slate-500 dark:text-white/40 text-center leading-relaxed">
+              请点击桌面<strong>任意位置</strong>获取全局屏幕坐标<br />
+              右键点击或按 Esc 取消
+            </p>
+            <button
+              onClick={() => { recordingCoordsRef.current = null; bridge.cancelCoordCapture(); setRecordingCoordsForStepId(null); }}
+              className="mt-1 px-6 py-1.5 text-xs font-semibold bg-slate-200 dark:bg-white/10 hover:bg-slate-300 dark:hover:bg-white/20 rounded-full text-slate-600 dark:text-white/60 transition-all"
+            >
+              取消
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ==================================================== */}
+      {/* Main Window                                         */}
+      {/* ==================================================== */}
+      <div className="w-full h-full flex flex-col overflow-hidden border border-slate-300 dark:border-white/10">
+        {/* Title Bar */}
+        <div id="main-title-bar" className="flex items-center justify-between bg-slate-50/80 dark:bg-white/[0.03] border-b border-slate-300 dark:border-white/5" style={{ cursor: 'move' }}>
+          <MacTrafficLights />
+          <div className="flex items-center gap-2 text-xs font-medium text-slate-400 dark:text-white/40 uppercase tracking-widest pl-12">
+            <Icon name="command" size={12} />
+            <span>AutoClicker · cheese泡茶</span>
+          </div>
+          <div className="flex items-center gap-2 pr-4" onMouseDown={(e) => e.stopPropagation()}>
+            <button onClick={() => {
+              var next = !logEnabled;
+              setLogEnabled(next);
+              window.pywebview.api.toggle_log(next);
+            }}
+              className={'p-1.5 rounded-md transition-colors text-[10px] font-bold ' + (logEnabled ? 'bg-green-500/20 text-green-600 dark:text-green-400' : 'text-slate-400 dark:text-white/30 hover:text-slate-900 dark:hover:text-white hover:bg-white/60 dark:hover:bg-white/5')}
+              title="日志开关">{logEnabled ? 'LOG ON' : 'LOG OFF'}</button>
+            <button onClick={() => setShowLogs(!showLogs)}
+              className={'p-1.5 rounded-md transition-colors ' + (showLogs ? 'bg-white/60 dark:bg-white/10 text-slate-900 dark:text-white' : 'text-slate-400 dark:text-white/40 hover:text-slate-900 dark:hover:text-white hover:bg-white/60 dark:hover:bg-white/5')}
+              title="运行日志"><Icon name="terminal" size={14} /></button>
+            <button onClick={() => setShowSettings(!showSettings)}
+              className={'p-1.5 rounded-md transition-colors ' + (showSettings ? 'bg-white/60 dark:bg-white/10 text-slate-900 dark:text-white' : 'text-slate-400 dark:text-white/40 hover:text-slate-900 dark:hover:text-white hover:bg-white/60 dark:hover:bg-white/5')}
+              title="全局设置"><Icon name="settings" size={14} /></button>
+          </div>
+        </div>
+
+        <div className="flex flex-1 min-h-0 relative">
+          {/* ================================================ */}
+          {/* Settings Panel (slide-over)                      */}
+          {/* ================================================ */}
+          {showSettings && (
+            <div className="absolute top-0 left-0 bottom-0 w-56 bg-slate-50 dark:bg-[#121212] z-50 border-r border-slate-300 dark:border-white/10 shadow-2xl flex flex-col animate-fadeIn overflow-x-hidden">
+              <div className="p-3 border-b border-slate-200 dark:border-white/5 flex items-center justify-between">
+                <h3 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Icon name="settings" size={14} /> 全局设置
+                </h3>
+                <button onClick={() => setShowSettings(false)} className="text-slate-500 hover:text-slate-900 dark:text-white/40 dark:hover:text-white transition-colors">
+                  <Icon name="x" size={16} />
+                </button>
+              </div>
+              <div className="p-3 flex-1 space-y-3 overflow-y-auto">
+                {/* Hotkey */}
+                <div>
+                  <label className="text-[10px] font-bold text-slate-400 dark:text-white/30 uppercase tracking-widest block mb-1">全局热键 (启动/停止)</label>
+                  <button onClick={() => setIsRecordingHotkey(true)}
+                    className={'w-full bg-white dark:bg-white/5 border rounded-lg px-3 py-1.5 text-xs font-mono text-left transition-all ' + (isRecordingHotkey ? 'border-blue-500 ring-1 ring-blue-500 text-blue-600 dark:text-blue-400 animate-pulse' : 'border-slate-200 dark:border-white/10 text-slate-900 dark:text-white')}>
+                    {isRecordingHotkey ? '正在录制...' : stopHotkey}
+                  </button>
+                  <p className="text-[10px] text-slate-400 mt-0.5">任意窗口按下热键即可启动或停止流程。</p>
+                </div>
+
+                {/* PushPlus */}
+                <div className="pt-3 border-t border-slate-200 dark:border-white/5">
+                  <label className="text-[10px] font-bold text-slate-400 dark:text-white/30 uppercase tracking-widest block mb-2">PushPlus</label>
+                  <button onClick={() => setShowWxModal(true)}
+                    className="w-full flex items-center justify-between px-3 py-2 rounded-lg bg-blue-600/10 hover:bg-blue-600/20 text-blue-600 dark:text-blue-400 border border-blue-600/20 transition-all">
+                    <div className="flex items-center gap-2"><Icon name="bellRing" size={12} className="animate-ring" /><span className="text-[11px] font-semibold">通知配置</span></div>
+                    <div className={'w-2 h-2 rounded-full ' + (ppToken ? 'bg-green-500 shadow-[0_0_2px_rgba(34,197,94,0.5)]' : 'bg-slate-300')} />
+                  </button>
+                </div>
+
+                {/* Bionic */}
+                <div className="pt-3 border-t border-slate-200 dark:border-white/5">
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-[10px] font-bold text-slate-400 dark:text-white/30 uppercase tracking-widest">仿生模拟</label>
+                    <div className="relative group">
+                      <Icon name="info" size={12} className="text-slate-400 cursor-help" />
+                      <div className="absolute left-full ml-2 top-1/2 -translate-y-1/2 w-40 p-2 bg-slate-900 text-white text-[10px] rounded pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity z-[60] leading-tight shadow-xl">
+                        随机偏移操作，模拟真实人类行为。
+                      </div>
+                    </div>
+                  </div>
+                  <input type="range" min="0" max="3" step="1" value={bionicLevel}
+                    onChange={(e) => setBionicLevel(Number(e.target.value))}
+                    className="w-full h-1 bg-slate-200 dark:bg-white/10 rounded appearance-none cursor-pointer accent-blue-600" />
+                  <div className="flex justify-between text-[10px] text-slate-400 font-bold mt-0.5">
+                    <span>关</span><span>低</span><span>中</span><span>高</span>
+                  </div>
+                </div>
+
+                {/* Theme */}
+                <div className="pt-3 border-t border-slate-200 dark:border-white/5">
+                  <label className="text-[10px] font-bold text-slate-400 dark:text-white/30 uppercase tracking-widest block mb-2">外观</label>
+                  <div className="flex bg-slate-100 dark:bg-black/20 p-0.5 rounded-lg border border-slate-200 dark:border-white/5">
+                    {['dark','light','time'].map(t => (
+                      <button key={t} onClick={() => setTheme(t)}
+                        className={'flex-1 py-1 text-[10px] rounded-md transition-all ' + (theme === t ? 'bg-white dark:bg-white/10 text-slate-900 dark:text-white shadow-sm' : 'text-slate-500 hover:text-slate-900 dark:text-white/40 dark:hover:text-white')}>
+                        {t === 'dark' ? '深色' : t === 'light' ? '浅色' : '跟随'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Input Simulation Mode */}
+                <div className="pt-3 border-t border-slate-200 dark:border-white/5">
+                  <label className="text-[10px] font-bold text-slate-400 dark:text-white/30 uppercase tracking-widest block mb-2">输入模拟模式</label>
+                  <div className="flex flex-col gap-1">
+                    {[
+                      { key: 'win32', label: '普通' },
+                      { key: 'dd', label: 'DD' },
+                      { key: 'lj', label: 'LJ' },
+                    ].map(opt => (
+                      <button key={opt.key} onClick={() => { setDeviceMode(opt.key); persistDriverMode(opt.key); }}
+                        className={'w-full text-left px-3 py-1.5 text-[10px] rounded-lg transition-all border ' + (deviceMode === opt.key ? 'bg-blue-600/10 border-blue-600/30 text-blue-600 dark:text-blue-400 font-semibold' : 'border-transparent text-slate-500 hover:text-slate-900 dark:text-white/40 dark:hover:text-white hover:bg-white dark:hover:bg-white/5')}>
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* 内存优化 */}
+                <div className="pt-3 border-t border-slate-200 dark:border-white/5">
+                  <label className="text-[10px] font-bold text-slate-400 dark:text-white/30 uppercase tracking-widest block mb-2">内存优化</label>
+                  <button onClick={async () => {
+                    setMemOptResult({ loading: true });
+                    try {
+                      var r = await window.pywebview.api.optimize_memory();
+                      setMemOptResult(r || { ok: false });
+                    } catch(e) { setMemOptResult({ ok: false, error: e.message }); }
+                  }}
+                    className="w-full py-2 px-3 bg-emerald-600/10 hover:bg-emerald-600/20 text-emerald-600 dark:text-emerald-400 border border-emerald-600/20 rounded-lg text-xs font-bold transition-all active:scale-[0.98] flex items-center justify-center gap-2">
+                    {memOptResult?.loading ? '正在优化...' : '一键释放内存'}
+                  </button>
+                  {memOptResult && !memOptResult.loading && memOptResult.ok && (
+                    <p className="text-[10px] text-emerald-600 dark:text-emerald-400 mt-1.5 text-center">
+                      释放 {memOptResult.freed_mb} MB · 可用 {memOptResult.avail_mb}/{memOptResult.total_mb} MB
+                    </p>
+                  )}
+                  {memOptResult && !memOptResult.loading && !memOptResult.ok && memOptResult.freed_mb === undefined && (
+                    <p className="text-[10px] text-red-500 mt-1.5 text-center">优化失败，请以管理员身份运行</p>
+                  )}
+                </div>
+
+
+              </div>
+            </div>
+          )}
+
+          {/* ================================================ */}
+          {/* Left Sidebar: Component Pool                     */}
+          {/* ================================================ */}
+          <aside className="w-56 border-r border-slate-200 dark:border-white/5 flex flex-col bg-slate-50/50 dark:bg-black/20 shrink-0">
+            <div className="p-4">
+              <h2 className="text-[10px] font-bold text-slate-500 dark:text-white/30 uppercase tracking-[0.2em] mb-3 flex items-center gap-2">
+                <Icon name="grid" size={12} /> 功能组件池
+              </h2>
+              <div className="grid grid-cols-1 gap-1.5">
+                {COMPONENT_POOL.map(comp => (
+                  <button key={comp.type}
+                    draggable
+                    onDragStart={(e) => { e.dataTransfer.setData('text/plain', 'new:' + comp.type); e.dataTransfer.effectAllowed = 'copy'; }}
+                    onClick={() => addStep(comp.type)}
+                    className="flex flex-col gap-1 w-full text-left p-2.5 rounded-xl transition-all border border-transparent hover:border-slate-200 dark:hover:border-white/10 cursor-grab active:cursor-grabbing hover:bg-white dark:hover:bg-white/5 hover:translate-x-1">
+                    <div className="flex items-center gap-2.5 pointer-events-none">
+                      <div className="w-9 h-9 rounded-lg bg-blue-600/10 dark:bg-blue-600/20 flex items-center justify-center text-blue-600 dark:text-blue-400 group-hover:bg-blue-600 group-hover:text-white transition-all duration-300">
+                        <Icon name={comp.icon} size={18} />
+                      </div>
+                      <span className="text-[13px] font-medium text-slate-800 dark:text-slate-100">{comp.label}</span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="mt-auto p-4" />
+          </aside>
+
+          {/* ================================================ */}
+          {/* Center: Workflow Dashboard                       */}
+          {/* ================================================ */}
+          <main className="flex-1 flex flex-col bg-white dark:bg-[#121212] min-w-0">
+            <div className="p-4 flex items-center justify-between border-b border-slate-200 dark:border-white/5 bg-slate-50/50 dark:bg-white/[0.01] shrink-0">
+              <h2 className="text-[13px] font-semibold text-slate-700 dark:text-slate-100 flex items-center gap-2">
+                执行流程看板
+                <span className="px-2 py-0.5 rounded-full bg-blue-600/10 text-blue-600 dark:text-blue-400 text-[10px] border border-blue-600/20">{steps.length} 步骤</span>
+              </h2>
+              <div className="flex items-center gap-2">
+                {/* 流程配置管理器 */}
+                <select value={currentConfigName} onChange={(e) => { if (e.target.value) handleSwitchConfig(e.target.value); }}
+                  className="bg-white/60 dark:bg-white/5 border border-black/10 dark:border-white/10 rounded-lg px-2 py-1.5 text-[10px] font-medium text-slate-700 dark:text-white outline-none cursor-pointer max-w-[120px] appearance-none">
+                  {Object.keys(savedFlowConfigs).map(name => (
+                    <option key={name} value={name}>{name}</option>
+                  ))}
+                </select>
+                <button onClick={() => openSaveModal('save')}
+                  className="text-[10px] text-slate-500 dark:text-white/40 hover:text-slate-900 dark:hover:text-white transition-colors flex items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-200 dark:border-white/5 hover:bg-slate-50 dark:hover:bg-white/5"
+                  title="保存当前配置">
+                  <Icon name="send" size={10} /> 保存
+                </button>
+                <button onClick={() => openSaveModal('rename')}
+                  className="text-[10px] text-slate-500 dark:text-white/40 hover:text-slate-900 dark:hover:text-white transition-colors flex items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-200 dark:border-white/5 hover:bg-slate-50 dark:hover:bg-white/5"
+                  title="另存为新配置">
+                  <Icon name="copy" size={10} /> 另存
+                </button>
+                {currentConfigName !== '默认配置' && (
+                  <button onClick={() => setShowDeleteConfigConfirm(true)}
+                    className="text-[10px] text-slate-500 dark:text-white/40 hover:text-red-600 dark:hover:text-red-400 transition-colors flex items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-200 dark:border-white/5 hover:bg-red-50 dark:hover:bg-red-900/10"
+                    title="删除当前配置">
+                    <Icon name="trash2" size={10} /> 删除
+                  </button>
+                )}
+                <button onClick={() => setSteps([])}
+                  className="text-[11px] text-slate-500 dark:text-white/40 hover:text-slate-900 dark:hover:text-white transition-colors flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/5 hover:bg-slate-50 dark:hover:bg-white/5">
+                  <Icon name="trash2" size={11} /> 清空流程
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4"
+              onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; }}
+              onDrop={(e) => {
+                // 如果 drop 发生在 nested 的 group children 区域, 不处理 (由 group 的 handler 处理)
+                if (e.target.closest('[data-drop-zone="group-children"]')) return;
+                e.preventDefault();
+                // 计算插入位置：找到鼠标 Y 坐标落在哪个步骤的上半部分
+                function calcInsertIndex(container) {
+                  const stepCards = Array.from(container.querySelectorAll(':scope > [data-step-id]'));
+                  let insertIdx = stepCards.length;
+                  for (const card of stepCards) {
+                    const rect = card.getBoundingClientRect();
+                    if (e.clientY < rect.top + rect.height / 2) {
+                      insertIdx = stepCards.indexOf(card);
+                      break;
+                    }
+                  }
+                  return insertIdx;
+                }
+
+                const container = e.currentTarget.querySelector('.space-y-2') || e.currentTarget;
+                const insertIdx = calcInsertIndex(container);
+
+                // 检查拖拽类型: 'reorder:stepId' 或 'new:componentType'
+                const dragData = e.dataTransfer.getData('text/plain');
+                if (dragData && dragData.startsWith('reorder:')) {
+                  const stepId = dragData.substring(8);
+                  moveStepToParent(stepId, null, insertIdx);
+                  return;
+                }
+                if (dragData && dragData.startsWith('new:')) {
+                  const typeStr = dragData.substring(4);
+                  addStep(typeStr, null, insertIdx);
+                }
+              }}>
+              {steps.length === 0 ? (
+                <div className="h-full flex flex-col items-center justify-center text-slate-300 dark:text-white/10 space-y-4">
+                  <div className="w-16 h-16 rounded-full border-2 border-dashed border-black/10 dark:border-white/5 flex items-center justify-center">
+                    <Icon name="plus" size={24} />
+                  </div>
+                  <p className="text-[13px] font-medium tracking-wide">添加第一个步骤开始自动化</p>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {steps.map((step, index) => (
+                    <AutomationStepItem key={step.id} step={step} index={index}
+                      activeStepId={activeStepId} isActive={activeStepId === step.id}
+                      isExecuting={isExecuting} onSelect={(id) => setActiveStepId(id === activeStepId ? null : id)}
+                      onRemove={removeStep} onMove={moveStep} onAddStep={addStep} onUpdateChildren={updateChildren}
+                      onCrossLevelMove={moveStepToParent}
+                      stepsCount={steps.length} depth={0} />
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Parameter Panel (bottom) */}
+            {activeStep && (
+              <div className="bg-slate-50 dark:bg-white/[0.03] border-t border-slate-300 dark:border-white/5 shadow-[0_-10px_40px_rgba(0,0,0,0.08)] dark:shadow-[0_-10px_30px_rgba(0,0,0,0.25)] animate-slideUp">
+                <div className="p-5">
+                  <div className="flex items-center justify-between mb-4">
+                    <div className="flex items-center gap-3">
+                      <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center text-white shadow-lg shadow-blue-600/20">
+                        <Icon name={(COMPONENT_POOL.find(c => c.type === activeStep.type) || {}).icon || 'settings'} size={16} />
+                      </div>
+                      <div>
+                        <h3 className="text-[15px] font-bold text-slate-900 dark:text-white">参数设置</h3>
+                        <p className="text-[9px] text-slate-500 dark:text-white/40 mt-0.5 uppercase tracking-widest font-medium">配置「{activeStep.label}」行为</p>
+                      </div>
+                    </div>
+                    <button onClick={() => setActiveStepId(null)} className="text-[10px] text-slate-400 hover:text-slate-900 dark:text-white/40 dark:hover:text-white transition-colors">收起面板</button>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-5">
+                    {activeStep.type === 'click' && (<>
+                      <div className="space-y-2 col-span-2">
+                        <label className="text-[10px] font-bold text-slate-900 dark:text-white/30 uppercase tracking-widest block">目标坐标 (X, Y)</label>
+                        <button onClick={() => setRecordingCoordsForStepId(activeStep.id)}
+                          className={'w-full bg-white/60 dark:bg-white/5 border rounded-lg px-3 py-2 text-xs font-mono text-left outline-none flex items-center justify-between transition-all ' + (recordingCoordsForStepId === activeStep.id ? 'border-blue-500 ring-1 ring-blue-500 text-blue-600 dark:text-blue-400 animate-pulse' : 'border-black/10 dark:border-white/10 text-slate-900 dark:text-white hover:bg-white dark:hover:bg-white/10')}>
+                          <span>X: {activeStep.params.x}, Y: {activeStep.params.y}</span>
+                          <Icon name="mousePointer2" size={13} className="opacity-50" />
+                        </button>
+                      </div>
+                      <div className="space-y-2">
+                        <label className="text-[10px] font-bold text-slate-900 dark:text-white/30 uppercase tracking-widest block">点击类型</label>
+                        <select value={activeStep.params.button} onChange={(e) => updateParam(activeStep.id, 'button', e.target.value)}
+                          className="w-full bg-white dark:bg-[#333] border border-black/10 dark:border-white/10 rounded-lg px-3 py-2 text-xs focus:outline-none appearance-none cursor-pointer text-slate-900 dark:text-white">
+                          <option value="left">左键单击</option>
+                          <option value="right">右键单击</option>
+                          <option value="double">左键双击</option>
+                        </select>
+                      </div>
+                      <div className="space-y-2 col-span-2">
+                        <label className="text-[10px] font-bold text-slate-900 dark:text-white/30 uppercase tracking-widest block">随机延迟 (ms) — 0 = 不随机</label>
+                        <div className="flex gap-2 items-center">
+                          <input type="number" min="0" max="10000" placeholder="最小"
+                            value={activeStep.params.randMin || 0}
+                            onChange={(e) => updateParam(activeStep.id, 'randMin', Math.max(0, Number(e.target.value)))}
+                            className="flex-1 bg-white/60 dark:bg-white/5 border border-black/10 dark:border-white/10 rounded-lg px-3 py-2 text-xs font-mono focus:outline-none" />
+                          <span className="text-[10px] text-slate-400">~</span>
+                          <input type="number" min="0" max="10000" placeholder="最大"
+                            value={activeStep.params.randMax || 0}
+                            onChange={(e) => updateParam(activeStep.id, 'randMax', Math.max(0, Number(e.target.value)))}
+                            className="flex-1 bg-white/60 dark:bg-white/5 border border-black/10 dark:border-white/10 rounded-lg px-3 py-2 text-xs font-mono focus:outline-none" />
+                        </div>
+                      </div>
+                    </>)}
+
+                    {activeStep.type === 'keypress' && (<>
+                      <div className="space-y-2 col-span-2">
+                        <label className="text-[10px] font-bold text-slate-900 dark:text-white/30 uppercase tracking-widest block">按键名称</label>
+                        <div className="flex gap-2">
+                          <select value={activeStep.params.key}
+                            onChange={(e) => updateParam(activeStep.id, 'key', e.target.value)}
+                            className="flex-1 bg-white dark:bg-[#333] border border-black/10 dark:border-white/10 rounded-lg px-3 py-2 text-xs focus:outline-none appearance-none cursor-pointer font-mono text-slate-900 dark:text-white">
+                            <optgroup label="常用键">
+                              <option value="Enter">Enter</option>
+                              <option value="Escape">Escape</option>
+                              <option value="Space">Space</option>
+                              <option value="Tab">Tab</option>
+                              <option value="Backspace">Backspace</option>
+                              <option value="Delete">Delete</option>
+                              <option value="Insert">Insert</option>
+                            </optgroup>
+                            <optgroup label="导航键">
+                              <option value="Up">↑ Up</option>
+                              <option value="Down">↓ Down</option>
+                              <option value="Left">← Left</option>
+                              <option value="Right">→ Right</option>
+                              <option value="Home">Home</option>
+                              <option value="End">End</option>
+                              <option value="PageUp">PageUp</option>
+                              <option value="PageDown">PageDown</option>
+                            </optgroup>
+                            <optgroup label="功能键">
+                              <option value="F1">F1</option>
+                              <option value="F2">F2</option>
+                              <option value="F3">F3</option>
+                              <option value="F4">F4</option>
+                              <option value="F5">F5</option>
+                              <option value="F6">F6</option>
+                              <option value="F7">F7</option>
+                              <option value="F8">F8</option>
+                              <option value="F9">F9</option>
+                              <option value="F10">F10</option>
+                              <option value="F11">F11</option>
+                              <option value="F12">F12</option>
+                            </optgroup>
+                            <optgroup label="修饰键">
+                              <option value="Control">Ctrl / Control</option>
+                              <option value="Alt">Alt</option>
+                              <option value="Shift">Shift</option>
+                              <option value="LWin">Left Win</option>
+                              <option value="RWin">Right Win</option>
+                            </optgroup>
+                            <optgroup label="数字 0-9">
+                              <option value="0">0</option>
+                              <option value="1">1</option>
+                              <option value="2">2</option>
+                              <option value="3">3</option>
+                              <option value="4">4</option>
+                              <option value="5">5</option>
+                              <option value="6">6</option>
+                              <option value="7">7</option>
+                              <option value="8">8</option>
+                              <option value="9">9</option>
+                            </optgroup>
+                            <optgroup label="字母 A-Z">
+                              {Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ').map(ch => (
+                                <option key={ch} value={ch}>{ch}</option>
+                              ))}
+                            </optgroup>
+                            <optgroup label="小键盘">
+                              <option value="Num0">Num0</option>
+                              <option value="Num1">Num1</option>
+                              <option value="Num2">Num2</option>
+                              <option value="Num3">Num3</option>
+                              <option value="Num4">Num4</option>
+                              <option value="Num5">Num5</option>
+                              <option value="Num6">Num6</option>
+                              <option value="Num7">Num7</option>
+                              <option value="Num8">Num8</option>
+                              <option value="Num9">Num9</option>
+                            </optgroup>
+                            <optgroup label="其他">
+                              <option value="PrintScreen">PrintScreen</option>
+                              <option value="ScrollLock">ScrollLock</option>
+                              <option value="Pause">Pause</option>
+                              <option value="Apps">Apps / Menu</option>
+                            </optgroup>
+                          </select>
+                          <button onClick={() => setRecordingKeyForStepId(recordingKeyForStepId === activeStep.id ? null : activeStep.id)}
+                            className={'px-3 py-2 text-xs font-medium rounded-lg border transition-all whitespace-nowrap ' + (recordingKeyForStepId === activeStep.id ? 'bg-blue-600/10 border-blue-500 text-blue-600 dark:text-blue-400 animate-pulse' : 'bg-white/60 dark:bg-white/5 border-black/10 dark:border-white/10 text-slate-500 hover:text-slate-900 dark:text-white/40 dark:hover:text-white')}>
+                            {recordingKeyForStepId === activeStep.id ? '⏹ 停止录制' : '🎹 录制'}
+                          </button>
+                        </div>
+                      </div>
+                      <div className="space-y-2">
+                        <label className="text-[10px] font-bold text-slate-900 dark:text-white/30 uppercase tracking-widest block">持续时间 (ms)</label>
+                        <input type="number" value={activeStep.params.duration}
+                          onChange={(e) => updateParam(activeStep.id, 'duration', Number(e.target.value))}
+                          className="w-full bg-white/60 dark:bg-white/5 border border-black/10 dark:border-white/10 rounded-lg px-3 py-2 text-xs font-mono focus:outline-none" />
+                      </div>
+                      <div className="space-y-2 col-span-2">
+                        <label className="text-[10px] font-bold text-slate-900 dark:text-white/30 uppercase tracking-widest block">随机延迟 (ms) — 0 = 不随机</label>
+                        <div className="flex gap-2 items-center">
+                          <input type="number" min="0" max="10000" placeholder="最小"
+                            value={activeStep.params.randMin || 0}
+                            onChange={(e) => updateParam(activeStep.id, 'randMin', Math.max(0, Number(e.target.value)))}
+                            className="flex-1 bg-white/60 dark:bg-white/5 border border-black/10 dark:border-white/10 rounded-lg px-3 py-2 text-xs font-mono focus:outline-none" />
+                          <span className="text-[10px] text-slate-400">~</span>
+                          <input type="number" min="0" max="10000" placeholder="最大"
+                            value={activeStep.params.randMax || 0}
+                            onChange={(e) => updateParam(activeStep.id, 'randMax', Math.max(0, Number(e.target.value)))}
+                            className="flex-1 bg-white/60 dark:bg-white/5 border border-black/10 dark:border-white/10 rounded-lg px-3 py-2 text-xs font-mono focus:outline-none" />
+                        </div>
+                      </div>
+                      <div className="space-y-2">
+                        <label className="text-[10px] font-bold text-slate-900 dark:text-white/30 uppercase tracking-widest block">按键行为</label>
+                        <button onClick={() => updateParam(activeStep.id, 'hold', !activeStep.params.hold)}
+                          className={'w-full rounded-lg px-3 py-2 text-xs font-medium transition-all border flex items-center justify-center gap-2 ' + (activeStep.params.hold ? 'bg-amber-600/10 border-amber-600/30 text-amber-600 dark:text-amber-400' : 'bg-white/60 dark:bg-white/5 border-black/10 dark:border-white/10 text-slate-500 dark:text-white/40')}>
+                          {activeStep.params.hold ? '按住不放 (仅按下)' : '按下并抬起 (Press+Release)'}
+                        </button>
+                      </div>
+                    </>)}
+
+                    {activeStep.type === 'delay' && (<>
+                      <div className="space-y-2">
+                        <label className="text-[10px] font-bold text-slate-900 dark:text-white/30 uppercase tracking-widest block">延时时长</label>
+                        <input type="number" value={activeStep.params.value ?? activeStep.params.ms}
+                          onChange={(e) => updateParam(activeStep.id, 'value', Number(e.target.value))}
+                          className="w-full bg-white/60 dark:bg-white/5 border border-black/10 dark:border-white/10 rounded-lg px-3 py-2 text-xs font-mono focus:outline-none" />
+                      </div>
+                      <div className="space-y-2">
+                        <label className="text-[10px] font-bold text-slate-900 dark:text-white/30 uppercase tracking-widest block">单位</label>
+                        <select value={activeStep.params.unit || 'ms'} onChange={(e) => updateParam(activeStep.id, 'unit', e.target.value)}
+                          className="w-full bg-white dark:bg-[#333] border border-black/10 dark:border-white/10 rounded-xl px-4 py-3 text-sm focus:outline-none appearance-none cursor-pointer text-slate-900 dark:text-white">
+                          <option value="ms">毫秒</option>
+                          <option value="s">秒</option>
+                          <option value="min">分钟</option>
+                          <option value="hr">小时</option>
+                        </select>
+                      </div>
+                      <div className="space-y-2 col-span-3">
+                        <label className="text-[10px] font-bold text-slate-900 dark:text-white/30 uppercase tracking-widest block">随机范围 (同单位) — 0 = 不随机</label>
+                        <div className="flex gap-2 items-center">
+                          <input type="number" min="0" max="10000" placeholder="最小"
+                            value={activeStep.params.randMin || 0}
+                            onChange={(e) => updateParam(activeStep.id, 'randMin', Math.max(0, Number(e.target.value)))}
+                            className="flex-1 bg-white/60 dark:bg-white/5 border border-black/10 dark:border-white/10 rounded-lg px-3 py-2 text-xs font-mono focus:outline-none" />
+                          <span className="text-[10px] text-slate-400">~</span>
+                          <input type="number" min="0" max="10000" placeholder="最大"
+                            value={activeStep.params.randMax || 0}
+                            onChange={(e) => updateParam(activeStep.id, 'randMax', Math.max(0, Number(e.target.value)))}
+                            className="flex-1 bg-white/60 dark:bg-white/5 border border-black/10 dark:border-white/10 rounded-lg px-3 py-2 text-xs font-mono focus:outline-none" />
+                        </div>
+                      </div>
+                    </>)}
+
+                    {activeStep.type === 'image_recognition' && (<>
+                      <div className="space-y-3 col-span-3">
+                        <label className="text-[11px] font-bold text-slate-900 dark:text-white/30 uppercase tracking-widest block">识别模式</label>
+                        <div className="flex bg-white/60 dark:bg-black/20 p-0.5 rounded-lg border border-black/10 dark:border-white/5">
+                          <button onClick={() => updateParam(activeStep.id, 'mode', 'change')}
+                            className={'flex-1 py-1 text-[10px] rounded transition-all ' + (activeStep.params.mode !== 'target' ? 'bg-white dark:bg-white/10 text-slate-900 dark:text-white shadow' : 'text-slate-500 hover:text-slate-900 dark:text-white/40 dark:hover:text-white')}>
+                            识别图像变化
+                          </button>
+                          <button onClick={() => updateParam(activeStep.id, 'mode', 'target')}
+                            className={'flex-1 py-1 text-[10px] rounded transition-all ' + (activeStep.params.mode === 'target' ? 'bg-white dark:bg-white/10 text-slate-900 dark:text-white shadow' : 'text-slate-500 hover:text-slate-900 dark:text-white/40 dark:hover:text-white')}>
+                            检测目标图像
+                          </button>
+                        </div>
+                      </div>
+                      <div className="space-y-3 col-span-1">
+                        <label className="text-[11px] font-bold text-slate-900 dark:text-white/30 uppercase tracking-widest block">
+                          {activeStep.params.mode === 'target' ? '检测目标图像 (1-3张)' : '屏幕取样'}
+                        </label>
+                        <div className="flex gap-2">
+                          {activeStep.params.mode === 'target' ? (
+                            <div className="space-y-1 flex-1">
+                              {[0,1,2].map(slot => {
+                                var key = slot === 0 ? 'imageBase64' : 'imageBase64_' + (slot+1);
+                                var has = activeStep.params[key];
+                                return (
+                                  <div key={slot} className="flex items-center gap-1">
+                                    <button onClick={() => {
+                                        var inp = document.createElement('input');
+                                        inp.type = 'file'; inp.accept = 'image/*';
+                                        inp.onchange = function() {
+                                          var f = inp.files[0]; if (!f) return;
+                                          var r = new FileReader();
+                                          r.onload = function() { updateParam(activeStep.id, key, r.result); };
+                                          r.readAsDataURL(f);
+                                        };
+                                        inp.click();
+                                      }}
+                                      className="flex-1 bg-white/60 dark:bg-white/5 border border-black/10 dark:border-white/10 rounded-lg px-3 py-1.5 text-[10px] focus:outline-none text-slate-900 dark:text-white hover:bg-white dark:hover:bg-white/10 flex items-center gap-1">
+                                      <Icon name="image" size={10} />
+                                      {has ? '图'+(slot+1)+' ✓' : '图'+(slot+1)+(slot>0?' (可选)':'')}
+                                    </button>
+                                    {has && (
+                                      <img src={has} className="h-6 w-auto object-contain rounded" />
+                                    )}
+                                    {has && (
+                                      <button onClick={(e) => { e.stopPropagation(); updateParam(activeStep.id, key, ''); }}
+                                        className="w-4 h-4 bg-red-400 text-white rounded-full text-[8px] flex items-center justify-center shrink-0">x</button>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ) : (<>
+                            {activeStep.params.imageBase64 && <img src={activeStep.params.imageBase64} className="h-11 w-auto max-w-[100px] object-contain rounded-md border border-black/10 dark:border-white/20" />}
+                            <button onClick={() => startScreenCapture(activeStep.id)}
+                              className="flex-1 bg-white/60 dark:bg-white/5 border border-black/10 dark:border-white/10 rounded-xl px-4 py-3 text-sm focus:outline-none text-slate-900 dark:text-white hover:bg-white dark:hover:bg-white/10 flex items-center justify-center gap-2">
+                              <Icon name="camera" size={14} />
+                              {activeStep.params.imageBase64 ? '重新取样' : '截取屏幕取样'}
+                            </button>
+                          </>)}
+                        </div>
+                      </div>
+                      {activeStep.params.mode === 'change' && (
+                        <div className="space-y-2 col-span-2">
+                          <label className="text-[11px] font-bold text-slate-900 dark:text-white/30 uppercase tracking-widest block">
+                            变化率阈值: {((activeStep.params.changeRate || 0.01)*100).toFixed(0)}%
+                          </label>
+                          <input type="range" min="1" max="99" step="1"
+                            value={Math.round((activeStep.params.changeRate || 0.01)*100)}
+                            onChange={(e) => updateParam(activeStep.id, 'changeRate', Number(e.target.value)/100)}
+                            className="w-full" />
+                        </div>
+                      )}
+                      {activeStep.params.mode !== 'change' && (
+                        <div className="space-y-2 col-span-2">
+                          <label className="text-[11px] font-bold text-slate-900 dark:text-white/30 uppercase tracking-widest block">识别范围</label>
+                          <div className="flex bg-white/60 dark:bg-black/20 p-0.5 rounded-lg border border-black/10 dark:border-white/5">
+                            <button onClick={() => updateParam(activeStep.id, 'region', '')}
+                              className={'flex-1 py-1 text-[10px] rounded transition-all ' + (!activeStep.params.region ? 'bg-white dark:bg-white/10 text-slate-900 dark:text-white shadow' : 'text-slate-500 hover:text-slate-900 dark:text-white/40 dark:hover:text-white')}>
+                              全屏识别
+                            </button>
+                            <button onClick={() => { updateParam(activeStep.id, 'region', '0,0,0,0'); }}
+                              className={'flex-1 py-1 text-[10px] rounded transition-all ' + (activeStep.params.region ? 'bg-white dark:bg-white/10 text-slate-900 dark:text-white shadow' : 'text-slate-500 hover:text-slate-900 dark:text-white/40 dark:hover:text-white')}>
+                              框选识别
+                            </button>
+                          </div>
+                          {activeStep.params.region && (
+                            <div className="flex items-center gap-2">
+                              <input type="text" value={activeStep.params.region}
+                                onChange={(e) => updateParam(activeStep.id, 'region', e.target.value)}
+                                placeholder="x1,y1,x2,y2"
+                                className="flex-1 bg-white/60 dark:bg-white/5 border border-black/10 dark:border-white/10 rounded-lg px-3 py-1.5 text-[11px] font-mono focus:outline-none text-slate-900 dark:text-white" />
+                              <button onClick={() => { window._regionCaptureStep = activeStep.id; window.pywebview.api.start_region_capture(); }}
+                                className="bg-blue-600/10 hover:bg-blue-600/20 text-blue-600 dark:text-blue-400 border border-blue-600/20 rounded-lg px-3 py-1.5 text-[10px] font-semibold whitespace-nowrap transition-all">
+                                框选区域
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                      {activeStep.params.mode !== 'change' && (
+                        <div className="space-y-3 col-span-1">
+                          <label className="text-[11px] font-bold text-slate-900 dark:text-white/30 uppercase tracking-widest block">置信度阀值 (0-1)</label>
+                          <input type="number" step="0.1" min="0.1" max="1.0" value={activeStep.params.confidence}
+                            onChange={(e) => updateParam(activeStep.id, 'confidence', Number(e.target.value))}
+                            className="w-full bg-white/60 dark:bg-white/5 border border-black/10 dark:border-white/10 rounded-xl px-4 py-3 text-sm focus:outline-none font-mono" />
+                        </div>
+                      )}
+                      {activeStep.params.mode !== 'change' && (
+                        <div className="space-y-3 col-span-1">
+                          <label className="text-[11px] font-bold text-slate-900 dark:text-white/30 uppercase tracking-widest block">重试次数 (0=无限)</label>
+                          <input type="number" min="0" max="9999" value={activeStep.params.loop_count ?? 0}
+                            onChange={(e) => { const v = Math.max(0, Math.min(9999, parseInt(e.target.value) || 0)); updateParam(activeStep.id, 'loop_count', v); }}
+                            className="w-full bg-white/60 dark:bg-white/5 border border-black/10 dark:border-white/10 rounded-xl px-4 py-3 text-sm focus:outline-none font-mono" />
+                        </div>
+                      )}
+                      <div className="space-y-3 col-span-1">
+                        <label className="text-[11px] font-bold text-slate-900 dark:text-white/30 uppercase tracking-widest block">逻辑跳转</label>
+                        <div className="space-y-2">
+                          <select value={activeStep.params.trueGoto || ''}
+                            onChange={(e) => updateParam(activeStep.id, 'trueGoto', e.target.value)}
+                          className="w-full bg-white dark:bg-[#333] border border-green-500/30 rounded-lg px-2 py-1 text-xs focus:outline-none appearance-none cursor-pointer text-slate-900 dark:text-white">
+                          <option value="">成功时: 默认(下一步)</option>
+                          <option value="stop">成功时: 停止运行</option>
+                          <option value="pause_push">成功时: 暂停并推送</option>
+                          {steps.map(s => s.id !== activeStep.id && <option key={s.id} value={s.id}>跳转至: #{s.id.slice(0,4)} ({s.label})</option>)}
+                        </select>
+                        <select value={activeStep.params.falseGoto || ''}
+                          onChange={(e) => updateParam(activeStep.id, 'falseGoto', e.target.value)}
+                          className="w-full bg-white dark:bg-[#333] border border-red-500/30 rounded-lg px-2 py-1 text-xs focus:outline-none appearance-none cursor-pointer text-slate-900 dark:text-white">
+                          <option value="">失败时: 默认(下一步)</option>
+                          <option value="stop">失败时: 停止运行</option>
+                          <option value="pause_push">失败时: 暂停并推送</option>
+                          {steps.map(s => s.id !== activeStep.id && <option key={s.id} value={s.id}>跳转至: #{s.id.slice(0,4)} ({s.label})</option>)}
+                        </select>
+                      </div>
+                    </div>
+                    </>)}
+
+                    {activeStep.type === 'parallel_group' && (
+                      <div className="space-y-3 col-span-3">
+                        <label className="text-[11px] font-bold text-[#0F172A] dark:text-white/30 uppercase tracking-widest block">子线程循环次数 (loop_count)</label>
+                        <div className="flex items-center gap-4">
+                          <input type="number" min="0" max="99" value={activeStep.params.loop_count ?? 0}
+                            onChange={(e) => { const v = Math.max(0, Math.min(99, parseInt(e.target.value) || 0)); updateParam(activeStep.id, 'loop_count', v); }}
+                            className="bg-white/60 dark:bg-white/5 border border-black/10 dark:border-white/10 rounded-xl px-4 py-3 text-sm focus:outline-none font-mono text-[#0F172A] dark:text-white w-24" />
+                          <div className="text-[10px] text-[#64748B] dark:text-white/30 leading-tight">
+                            <p>· 0 = 无限循环</p>
+                            <p>· 1-99 = 固定循环次数</p>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {activeStep.type === 'focus_switch' && (
+                      <div className="space-y-2 col-span-2">
+                        <label className="text-[10px] font-bold text-slate-900 dark:text-white/30 uppercase tracking-widest block">目标窗口句柄</label>
+                        <select value={activeStep.params.hwnd || ''} onChange={async (e) => {
+                          if (e.target.value === '__enum__') {
+                            try {
+                              var wins = await window.pywebview.api.enum_top_windows();
+                              setWinList(wins || []);
+                            } catch(ex) {}
+                          } else {
+                            updateParam(activeStep.id, 'hwnd', e.target.value);
+                          }
+                        }}
+                          className="w-full bg-white/60 dark:bg-white/5 border border-black/10 dark:border-white/10 rounded-lg px-3 py-2 text-xs focus:outline-none font-mono text-slate-900 dark:text-white">
+                          <option value="">—— 选择窗口 ——</option>
+                          <option value="__enum__">刷新窗口列表</option>
+                          {(winList || []).map(w => (
+                            <option key={w.hwnd} value={w.hwnd}>{w.title} ({w.hwnd})</option>
+                          ))}
+                        </select>
+                        <label className="flex items-center gap-2 text-[10px] text-slate-500 mt-1">
+                          <input type="checkbox" checked={!!activeStep.params.switch_back}
+                            onChange={(e) => updateParam(activeStep.id, 'switch_back', e.target.checked)} />
+                          执行后切回原窗口
+                        </label>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+          </main>
+
+          {/* ================================================ */}
+          {/* Right Sidebar: Log Panel                         */}
+          {/* ================================================ */}
+          {showLogs && (
+            <aside className="border-l border-slate-200 dark:border-white/5 bg-slate-50 dark:bg-[#121212] flex flex-col shrink-0 animate-fadeIn" style={{ width: 280 }}>
+              <div className="p-3 border-b border-slate-200 dark:border-white/5 flex items-center justify-between" style={{ minWidth: 280 }}>
+                <h3 className="text-[13px] font-semibold text-slate-700 dark:text-white flex items-center gap-2">
+                  <Icon name="terminal" size={13} /> 运行日志
+                </h3>
+                <div className="flex items-center gap-0.5">
+                  <button onClick={() => setLogs([])} className="p-1 text-slate-400 hover:text-slate-900 dark:text-white/40 dark:hover:text-white hover:bg-white dark:hover:bg-white/5 rounded-md transition-colors" title="清空">
+                    <Icon name="trash2" size={13} />
+                  </button>
+                  <button onClick={() => setShowLogs(false)} className="p-1 text-slate-400 hover:text-slate-900 dark:text-white/40 dark:hover:text-white hover:bg-white dark:hover:bg-white/5 rounded-md transition-colors" title="关闭">
+                    <Icon name="x" size={13} />
+                  </button>
+                </div>
+              </div>
+              <div className="flex-1 overflow-y-auto p-3 space-y-2 font-mono text-[11px]" style={{ minWidth: 280 }}>
+                {logs.length === 0 ? (
+                  <div className="text-slate-300 dark:text-white/20 text-center mt-10">暂无日志输出</div>
+                ) : (
+                  logs.map(log => (
+                    <div key={log.id} className={'flex flex-col gap-1 ' + (log.level === 'error' ? 'text-red-600 dark:text-red-400' : log.level === 'success' ? 'text-green-600 dark:text-green-400' : 'text-slate-700 dark:text-slate-300')}>
+                      <div className="opacity-40 text-[10px]">[{log.timestamp.toLocaleTimeString()}]</div>
+                      <div className="break-all leading-relaxed bg-white/60 dark:bg-white/5 p-2 rounded-md">{log.message}</div>
+                    </div>
+                  ))
+                )}
+                <div ref={logsEndRef} />
+              </div>
+            </aside>
+          )}
+        </div>
+
+        {/* ================================================ */}
+        {/* Footer Bar                                       */}
+        {/* ================================================ */}
+        <div className="px-6 py-3 bg-white dark:bg-[#121212] border-t border-slate-300 dark:border-white/5 flex items-center justify-between text-[11px] font-medium text-slate-500 dark:text-white/30 tracking-wide shrink-0">
+          <span className="text-xs">本工具仅供个人使用，禁止传播和贩卖</span>
+          <div className="flex items-center gap-4">
+            <input type="file" id="import-flow-input" className="hidden-input" accept=".json" onChange={importFlow} />
+            <button onClick={() => document.getElementById('import-flow-input').click()}
+              className="px-4 py-1.5 rounded-lg bg-white dark:bg-white/10 hover:bg-slate-50 dark:hover:bg-white/20 text-slate-700 dark:text-white transition-all font-bold active:scale-95 border border-slate-300 dark:border-white/10">导入流程</button>
+            <button onClick={exportFlow}
+              className="px-4 py-1.5 rounded-lg bg-white dark:bg-white/10 hover:bg-slate-50 dark:hover:bg-white/20 text-slate-700 dark:text-white transition-all font-bold active:scale-95 border border-slate-300 dark:border-white/10">导出流程 (JSON)</button>
+            {!isExecuting ? (
+              <button onClick={runFlow}
+                className="px-4 py-1.5 rounded-lg bg-[#2563EB] hover:bg-[#3B82F6] text-white transition-all font-bold shadow-lg shadow-[#2563EB]/20 active:scale-95 flex items-center gap-2">
+                <Icon name="play" size={14} /> 运行流程
+              </button>
+            ) : (
+              <button onClick={stopFlow}
+                className="px-4 py-1.5 rounded-lg bg-[#EF4444] hover:bg-[#F87171] text-white transition-all font-bold shadow-lg shadow-[#EF4444]/20 active:scale-95 flex items-center gap-2">
+                <Icon name="square" size={14} /> 停止执行
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* ==================================================== */}
+      {/* Config Save Modal                                    */}
+      {/* ==================================================== */}
+      {showConfigModal && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-white/40 dark:bg-black/60 backdrop-blur-md animate-fadeIn"
+          onClick={(e) => { if (e.target === e.currentTarget) setShowConfigModal(false); }}>
+          <div className="bg-white dark:bg-[#121212] border border-slate-300 dark:border-white/10 rounded-2xl p-5 max-w-xs w-full mx-4 shadow-[0_20px_40px_-12px_rgba(0,0,0,0.15)] animate-slideUp relative">
+            <div className="absolute top-0 right-0 p-2">
+              <button onClick={() => setShowConfigModal(false)} className="text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors p-1.5"><Icon name="x" size={16} /></button>
+            </div>
+            <div className="mb-5">
+              <div className="w-10 h-10 rounded-xl bg-green-600/10 dark:bg-green-600/20 flex items-center justify-center text-green-600 dark:text-green-400 mb-3"><Icon name="grid" size={20} /></div>
+              <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+                {configModalMode === 'import' ? '导入为新配置' : configModalMode === 'rename' ? '另存为新配置' : '保存当前配置'}
+              </h3>
+              <p className="text-slate-500 dark:text-white/40 text-[10px] mt-0.5">
+                {configModalMode === 'import' ? '请输入名称以保存导入的流程。' : '输入配置名称后保存。'}
+              </p>
+            </div>
+            <div className="space-y-3">
+              <div className="space-y-1.5">
+                <label className="text-[9px] font-bold text-slate-900 dark:text-white/30 uppercase tracking-widest block">配置名称</label>
+                <input type="text" value={configModalInput}
+                  onChange={(e) => setConfigModalInput(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') handleConfigSave(); }}
+                  placeholder="输入配置名称..."
+                  autoFocus
+                  className="w-full bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none font-mono" />
+                <p className="text-[9px] text-slate-400">步骤数: {steps.length}</p>
+              </div>
+            </div>
+            <div className="mt-6 flex flex-col gap-2">
+              <button disabled={!configModalInput.trim()} onClick={handleConfigSave}
+                className="w-full py-3 bg-green-600 hover:bg-green-500 disabled:bg-slate-300 disabled:dark:bg-white/10 text-white disabled:text-slate-500 dark:disabled:text-white/30 rounded-xl text-sm font-bold transition-all shadow-lg shadow-green-600/20 active:scale-[0.98] disabled:shadow-none disabled:cursor-not-allowed">
+                确认保存
+              </button>
+              <button onClick={() => setShowConfigModal(false)}
+                className="w-full py-2 bg-white dark:bg-white/5 hover:bg-slate-50 dark:hover:bg-white/10 text-slate-900 dark:text-white rounded-lg text-xs font-bold transition-all border border-slate-200 dark:border-white/10 active:scale-[0.98]">取消</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================================================== */}
+      {/* Delete Config Confirmation                           */}
+      {/* ==================================================== */}
+      {showDeleteConfigConfirm && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-white/40 dark:bg-black/60 backdrop-blur-md animate-fadeIn"
+          onClick={(e) => { if (e.target === e.currentTarget) setShowDeleteConfigConfirm(false); }}>
+          <div className="bg-white dark:bg-[#121212] border border-slate-300 dark:border-white/10 rounded-2xl p-5 max-w-xs w-full mx-4 shadow-[0_20px_40px_-12px_rgba(0,0,0,0.15)] animate-slideUp">
+            <div className="mb-5">
+              <div className="w-10 h-10 rounded-xl bg-red-600/10 dark:bg-red-600/20 flex items-center justify-center text-red-600 dark:text-red-400 mb-3"><Icon name="trash2" size={20} /></div>
+              <h3 className="text-lg font-bold text-slate-900 dark:text-white">删除配置</h3>
+              <p className="text-slate-500 dark:text-white/40 text-[10px] mt-0.5">
+                确定要删除「{currentConfigName}」吗？此操作不可撤销。将自动切换到下一个可用配置。
+              </p>
+            </div>
+            <div className="mt-6 flex flex-col gap-2">
+              <button onClick={handleDeleteConfig}
+                className="w-full py-3 bg-red-600 hover:bg-red-500 text-white rounded-xl text-sm font-bold transition-all shadow-lg shadow-red-600/20 active:scale-[0.98]">
+                确认删除
+              </button>
+              <button onClick={() => setShowDeleteConfigConfirm(false)}
+                className="w-full py-2 bg-white dark:bg-white/5 hover:bg-slate-50 dark:hover:bg-white/10 text-slate-900 dark:text-white rounded-lg text-xs font-bold transition-all border border-slate-200 dark:border-white/10 active:scale-[0.98]">取消</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================================================== */}
+      {/* PushPlus Configuration Modal                         */}
+      {/* ==================================================== */}
+      {showWxModal && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-white/40 dark:bg-black/60 backdrop-blur-md animate-fadeIn"
+          onClick={(e) => { if (e.target === e.currentTarget) setShowWxModal(false); }}>
+          <div className="bg-white dark:bg-[#121212] border border-slate-300 dark:border-white/10 rounded-2xl p-5 max-w-xs w-full mx-4 shadow-[0_20px_40px_-12px_rgba(0,0,0,0.15)] animate-slideUp relative">
+            <div className="absolute top-0 right-0 p-2">
+              <button onClick={() => setShowWxModal(false)} className="text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors p-1.5"><Icon name="x" size={16} /></button>
+            </div>
+            <div className="mb-5">
+              <div className="w-10 h-10 rounded-xl bg-blue-600/10 dark:bg-blue-600/20 flex items-center justify-center text-blue-600 dark:text-blue-400 mb-3"><Icon name="bellRing" size={20} /></div>
+              <h3 className="text-lg font-bold text-slate-900 dark:text-white">推送配置</h3>
+              <p className="text-slate-500 dark:text-white/40 text-[10px] mt-0.5">使用 PushPlus 实现微信通知</p>
+            </div>
+            <div className="space-y-3">
+              <div className="space-y-1.5">
+                <label className="text-[9px] font-bold text-slate-900 dark:text-white/30 uppercase tracking-widest block">Token</label>
+                <input type="password" value={ppToken} onChange={(e) => setPpToken(e.target.value)}
+                  placeholder="你的 PushPlus Token" className="w-full bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none font-mono" />
+                <div className="flex items-center justify-between mt-1">
+                  <a href="https://www.pushplus.plus/push1.html" target="_blank" rel="noopener noreferrer" className="text-[9px] text-blue-600 dark:text-blue-400 hover:underline">获取Token</a>
+                </div>
+              </div>
+              <div className="space-y-1.5 pt-1 border-t border-slate-100 dark:border-white/5">
+                <label className="text-[9px] font-bold text-slate-900 dark:text-white/30 uppercase tracking-widest block">推送标题</label>
+                <input type="text" value={ppTitle} onChange={(e) => setPpTitle(e.target.value)}
+                  placeholder="AutoClicker 通知" className="w-full bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none" />
+              </div>
+            </div>
+            <div className="space-y-2 pt-3 border-t border-slate-100 dark:border-white/5">
+              <label className="text-[9px] font-bold text-slate-900 dark:text-white/30 uppercase tracking-widest block">匹配截图推送</label>
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] text-slate-500 dark:text-white/40">匹配成功时截图并随推送发送</span>
+                <button onClick={async () => {
+                  const newState = !ppScreenshot;
+                  setPpScreenshot(newState);
+                  if (typeof window.pywebview !== 'undefined' && window.pywebview.api) {
+                    try { await window.pywebview.api.toggle_pp_screenshot(newState ? 1 : 0); } catch(e) {}
+                  }
+                }}
+                  className={'px-3 py-1 text-[10px] rounded-lg border transition-all font-semibold ' + (ppScreenshot ? 'bg-green-600/10 border-green-600/30 text-green-600 dark:text-green-400' : 'bg-slate-100 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-500 dark:text-white/40')}>
+                  {ppScreenshot ? '✔ 已开启' : '开启'}
+                </button>
+              </div>
+            </div>
+            <div className="mt-6 flex flex-col gap-2">
+              <button disabled={isTestingWx || !ppToken} onClick={testPushplus}
+                className="w-full py-2 bg-white dark:bg-white/5 hover:bg-slate-50 dark:hover:bg-white/10 text-slate-900 dark:text-white rounded-lg text-xs font-bold transition-all border border-slate-200 dark:border-white/10 flex items-center justify-center gap-2 active:scale-[0.98] disabled:opacity-50">
+                {isTestingWx ? (<div className="w-4 h-4 border-2 border-slate-400 border-t-blue-500 rounded-full animate-spin" />) : (<Icon name="send" size={16} />)}
+                {isTestingWx ? '正在测试...' : '测试配置'}
+              </button>
+              <button onClick={() => setShowWxModal(false)}
+                className="w-full py-3 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-sm font-bold transition-all shadow-lg shadow-blue-600/20 active:scale-[0.98]">保存并关闭</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ============================================================
+// Mount
+// ============================================================
+function mountReactApp() {
+    const container = document.getElementById('root');
+    if (container) {
+        const root = ReactDOM.createRoot(container);
+        root.render(<App />);
+        
+        setTimeout(() => {
+            const titleBar = document.getElementById('main-title-bar');
+            if (titleBar) {
+                var dragging = false;
+                var lastX = 0;
+                var lastY = 0;
+                var pendingDx = 0;
+                var pendingDy = 0;
+                var rafId = null;
+
+                function flushMove() {
+                    if (pendingDx !== 0 || pendingDy !== 0) {
+                        if (window.pywebview && window.pywebview.api && window.pywebview.api.move) {
+                            window.pywebview.api.move(pendingDx, pendingDy);
+                        }
+                        pendingDx = 0;
+                        pendingDy = 0;
+                    }
+                    rafId = null;
+                }
+
+                titleBar.onmousedown = function(e) {
+                    if (e.target.closest('button') || e.target.closest('input')) {
+                        return;
+                    }
+                    dragging = true;
+                    lastX = e.screenX;
+                    lastY = e.screenY;
+                    pendingDx = 0;
+                    pendingDy = 0;
+                    e.preventDefault();
+                };
+
+                window.onmousemove = function(e) {
+                    if (!dragging) return;
+                    var dx = e.screenX - lastX;
+                    var dy = e.screenY - lastY;
+                    lastX = e.screenX;
+                    lastY = e.screenY;
+                    pendingDx += dx;
+                    pendingDy += dy;
+                    if (!rafId) {
+                        rafId = requestAnimationFrame(flushMove);
+                    }
+                };
+
+                window.onmouseup = function() {
+                    dragging = false;
+                    flushMove();
+                };
+
+                console.log("🚀 鼠标跟踪拖拽引擎已激活！");
+            }
+        }, 150);
+
+    } else {
+        setTimeout(mountReactApp, 50);
+    }
+}
+setTimeout(mountReactApp, 50);
+</script>
+</body>
+</html>

@@ -1,0 +1,51 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+*.spec.bak
+
+# PyInstaller
+*.exe
+*.dll
+*.sys
+
+# Driver files
+dd_files/
+dd_new/
+dd_hid_files/
+km_files/
+kmclass_files/
+lj_files/
+nc_files/
+op/
+op_files/
+lj/
+fakerinput_files/
+syscall_wrapper/
+disguise/
+
+# IDE / Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# App runtime
+app_config.json
+pp/
+node_modules/
+package-lock.json
+
+# Temp / backup
+backup_*/
+__pycache__/
+*.tmp
+*.bak
+*.log
