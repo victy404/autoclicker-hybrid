@@ -588,10 +588,13 @@ function App() {
       pp_screenshot: ppScreenshot ? 1 : 0,
       notifyProvider: notifyProvider,
       ppToken: ppToken,
-      ppTitle: ppTitle
+      ppTitle: ppTitle,
+      theme: theme,
+      bionicLevel: bionicLevel,
+      stopHotkey: stopHotkey
     };
     try { window.pywebview.api.save_app_config(JSON.stringify(payload)); } catch(e) {}
-  }, [ppToken, ppTitle, ppScreenshot, notifyProvider]);
+  }, [ppToken, ppTitle, ppScreenshot, notifyProvider, theme, bionicLevel, stopHotkey]);
   useEffect(() => { localStorage.setItem('bionicLevel', String(bionicLevel)); }, [bionicLevel]);
   useEffect(() => { localStorage.setItem('stopHotkey', stopHotkey); }, [stopHotkey]);
   useEffect(() => { bridge.updateHotkey(stopHotkey); }, [stopHotkey]);
@@ -770,6 +773,19 @@ function App() {
       // Restore notify provider
       if (cfg.notifyProvider) {
         setNotifyProvider(cfg.notifyProvider);
+      }
+
+      // Restore theme
+      if (cfg.theme) {
+        setTheme(cfg.theme);
+      }
+
+      // Restore bionic level & hotkey
+      if (cfg.bionicLevel !== undefined) {
+        setBionicLevel(Number(cfg.bionicLevel));
+      }
+      if (cfg.stopHotkey) {
+        setStopHotkey(cfg.stopHotkey);
       }
 
       try { window.pywebview.api.change_mode(lastMode); } catch(e) {}
