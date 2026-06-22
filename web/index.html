@@ -494,6 +494,7 @@ function App() {
 
   // --- PushPlus ---
   const [ppToken, setPpToken] = useState(() => localStorage.getItem('ppToken') || '');
+  const [notifyProvider, setNotifyProvider] = useState(() => localStorage.getItem('notifyProvider') || 'pushplus');
   const [ppTitle, setPpTitle] = useState(() => localStorage.getItem('ppTitle') || 'AutoClicker 通知');
   const [ppScreenshot, setPpScreenshot] = useState(() => localStorage.getItem('ppScreenshot') === '1');
   const [showWxModal, setShowWxModal] = useState(false);
@@ -575,6 +576,7 @@ function App() {
   useEffect(() => { localStorage.setItem('ppToken', ppToken); }, [ppToken]);
   useEffect(() => { localStorage.setItem('ppTitle', ppTitle); }, [ppTitle]);
   useEffect(() => { localStorage.setItem('ppScreenshot', ppScreenshot ? '1' : '0'); }, [ppScreenshot]);
+  useEffect(() => { localStorage.setItem('notifyProvider', notifyProvider); }, [notifyProvider]);
 
   // 设置变更立即保存到 app_config.json
   useEffect(() => {
@@ -584,11 +586,12 @@ function App() {
       current_config_name: currentConfigNameRef.current,
       saved_flow_configs: savedFlowConfigsRef.current,
       pp_screenshot: ppScreenshot ? 1 : 0,
+      notifyProvider: notifyProvider,
       ppToken: ppToken,
       ppTitle: ppTitle
     };
     try { window.pywebview.api.save_app_config(JSON.stringify(payload)); } catch(e) {}
-  }, [ppToken, ppTitle, ppScreenshot]);
+  }, [ppToken, ppTitle, ppScreenshot, notifyProvider]);
   useEffect(() => { localStorage.setItem('bionicLevel', String(bionicLevel)); }, [bionicLevel]);
   useEffect(() => { localStorage.setItem('stopHotkey', stopHotkey); }, [stopHotkey]);
   useEffect(() => { bridge.updateHotkey(stopHotkey); }, [stopHotkey]);
@@ -762,6 +765,11 @@ function App() {
       if (cfg.pp_screenshot) {
         setPpScreenshot(true);
         try { await window.pywebview.api.toggle_pp_screenshot(1); } catch(e) {}
+      }
+
+      // Restore notify provider
+      if (cfg.notifyProvider) {
+        setNotifyProvider(cfg.notifyProvider);
       }
 
       try { window.pywebview.api.change_mode(lastMode); } catch(e) {}
@@ -1146,7 +1154,7 @@ function App() {
     setLogs([]);
     addLog('info', '🚀 启动流程执行引擎...');
     addLog('info', '⚠️ 本工具仅供个人使用，禁止传播和贩卖。');
-    if (ppToken) addLog('info', '🔔 PushPlus 推送已启用');
+    if (ppToken) addLog('info', '🔔 通知推送已启用');
 
     const modeMap = { win32: 0, dd: 1, lj: 5 };
     const payload = {
@@ -1193,7 +1201,7 @@ function App() {
   // PushPlus Test
   // ==========================================================
   async function testPushplus() {
-    if (!ppToken) { addLog('error', '请先填写 PushPlus Token'); return; }
+    if (!ppToken) { addLog('error', notifyProvider === 'serverchan' ? '请先填写 Server酱 SendKey' : '请先填写 PushPlus Token'); return; }
     setIsTestingWx(true);
     const hasBridge = typeof window.pywebview !== 'undefined' && window.pywebview.api;
     if (hasBridge) {
@@ -1409,7 +1417,7 @@ function App() {
 
                 {/* PushPlus */}
                 <div className="pt-3 border-t border-slate-200 dark:border-white/5">
-                  <label className="text-[10px] font-bold text-slate-400 dark:text-white/30 uppercase tracking-widest block mb-2">PushPlus</label>
+                  <label className="text-[10px] font-bold text-slate-400 dark:text-white/30 uppercase tracking-widest block mb-2">通知</label>
                   <button onClick={() => setShowWxModal(true)}
                     className="w-full flex items-center justify-between px-3 py-2 rounded-lg bg-blue-600/10 hover:bg-blue-600/20 text-blue-600 dark:text-blue-400 border border-blue-600/20 transition-all">
                     <div className="flex items-center gap-2"><Icon name="bellRing" size={12} className="animate-ring" /><span className="text-[11px] font-semibold">通知配置</span></div>
@@ -2151,16 +2159,27 @@ function App() {
             </div>
             <div className="mb-5">
               <div className="w-10 h-10 rounded-xl bg-blue-600/10 dark:bg-blue-600/20 flex items-center justify-center text-blue-600 dark:text-blue-400 mb-3"><Icon name="bellRing" size={20} /></div>
-              <h3 className="text-lg font-bold text-slate-900 dark:text-white">推送配置</h3>
-              <p className="text-slate-500 dark:text-white/40 text-[10px] mt-0.5">使用 PushPlus 实现微信通知</p>
+              <h3 className="text-lg font-bold text-slate-900 dark:text-white">通知配置</h3>
+              <p className="text-slate-500 dark:text-white/40 text-[10px] mt-0.5">通过微信接收流程通知</p>
             </div>
             <div className="space-y-3">
+              <div className="flex bg-slate-100 dark:bg-white/5 p-0.5 rounded-lg border border-slate-200 dark:border-white/10">
+                <button onClick={() => setNotifyProvider('pushplus')}
+                  className={'flex-1 py-1.5 text-[10px] rounded-md transition-all ' + (notifyProvider === 'pushplus' ? 'bg-white dark:bg-white/10 text-slate-900 dark:text-white shadow-sm font-semibold' : 'text-slate-500 dark:text-white/40')}>
+                  PushPlus
+                </button>
+                <button onClick={() => setNotifyProvider('serverchan')}
+                  className={'flex-1 py-1.5 text-[10px] rounded-md transition-all ' + (notifyProvider === 'serverchan' ? 'bg-white dark:bg-white/10 text-slate-900 dark:text-white shadow-sm font-semibold' : 'text-slate-500 dark:text-white/40')}>
+                  Server酱
+                </button>
+              </div>
               <div className="space-y-1.5">
-                <label className="text-[9px] font-bold text-slate-900 dark:text-white/30 uppercase tracking-widest block">Token</label>
+                <label className="text-[9px] font-bold text-slate-900 dark:text-white/30 uppercase tracking-widest block">{notifyProvider === 'serverchan' ? 'SendKey' : 'Token'}</label>
                 <input type="password" value={ppToken} onChange={(e) => setPpToken(e.target.value)}
-                  placeholder="你的 PushPlus Token" className="w-full bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none font-mono" />
+                  placeholder={notifyProvider === 'serverchan' ? '你的 Server酱 SendKey' : '你的 PushPlus Token'}
+                  className="w-full bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none font-mono" />
                 <div className="flex items-center justify-between mt-1">
-                  <a href="https://www.pushplus.plus/push1.html" target="_blank" rel="noopener noreferrer" className="text-[9px] text-blue-600 dark:text-blue-400 hover:underline">获取Token</a>
+                  <a href={notifyProvider === 'serverchan' ? 'https://sct.ftqq.com/' : 'https://www.pushplus.plus/push1.html'} target="_blank" rel="noopener noreferrer" className="text-[9px] text-blue-600 dark:text-blue-400 hover:underline">{notifyProvider === 'serverchan' ? '获取 SendKey' : '获取Token'}</a>
                 </div>
               </div>
               <div className="space-y-1.5 pt-1 border-t border-slate-100 dark:border-white/5">
